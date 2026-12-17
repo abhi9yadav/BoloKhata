@@ -8,9 +8,13 @@ const ORDER_INCLUDE = {
       id: true,
       name: true,
       phone: true,
+      identifier: true,
     },
   },
   items: {
+    orderBy: { id: 'asc' },
+  },
+  paymentAllocations: {
     orderBy: { id: 'asc' },
   },
 };
@@ -48,14 +52,36 @@ async function resolveCustomerInTx(tx, { customerId, customerName }) {
   }
 
   const normalizedName = trimmedName.toLocaleLowerCase();
-  const customer = await tx.customer.upsert({
+  const matches = await tx.customer.findMany({
     where: { normalizedName },
-    create: {
-      name: trimmedName,
-      normalizedName,
-    },
-    update: {},
+    orderBy: { id: 'asc' },
   });
+
+  if (matches.length > 1) {
+    throw new AppError(
+      `Multiple customers named "${trimmedName}" exist. Please select the specific customer.`,
+      409,
+      'AMBIGUOUS_CUSTOMER',
+      {
+        candidates: matches.map((c) => ({
+          id: c.id,
+          name: c.name,
+          phone: c.phone,
+          identifier: c.identifier,
+        })),
+      },
+    );
+  }
+
+  const customer =
+    matches.length === 1
+      ? matches[0]
+      : await tx.customer.create({
+          data: {
+            name: trimmedName,
+            normalizedName,
+          },
+        });
 
   return {
     customerId: customer.id,
@@ -317,6 +343,24 @@ export async function updateOrder(id, input) {
       throw new AppError('Cancelled orders cannot be edited', 400, 'ORDER_ALREADY_CANCELLED');
     }
 
+    const allocatedAmountInPaise = (existing.paymentAllocations || []).reduce(
+      (sum, alloc) => sum + alloc.allocatedAmountInPaise,
+      0,
+    );
+
+    if (
+      allocatedAmountInPaise > 0 &&
+      input.paymentStatus !== undefined &&
+      input.paymentStatus !== existing.paymentStatus
+    ) {
+      throw new AppError(
+        `Order #${id} has existing Khata payment allocations (${allocatedAmountInPaise} paise). Manage payments through the Khata ledger.`,
+        409,
+        'PAYMENT_RECONCILIATION_REQUIRED',
+        { orderId: id, allocatedAmountInPaise },
+      );
+    }
+
     let nextCustomerId = existing.customerId;
     let nextCustomerDisplayName = existing.customerDisplayName;
 
@@ -325,6 +369,14 @@ export async function updateOrder(id, input) {
         customerId: input.customerId === null ? undefined : input.customerId,
         customerName: input.customerName,
       });
+      if (allocatedAmountInPaise > 0 && resolvedCustomer.customerId !== existing.customerId) {
+        throw new AppError(
+          `Order #${id} has existing payment allocations and cannot be reassigned to another customer without manual reconciliation.`,
+          409,
+          'PAYMENT_RECONCILIATION_REQUIRED',
+          { orderId: id, allocatedAmountInPaise },
+        );
+      }
       nextCustomerId = resolvedCustomer.customerId;
       nextCustomerDisplayName = resolvedCustomer.customerDisplayName;
     }
@@ -425,6 +477,19 @@ export async function updateOrder(id, input) {
         }
       }
 
+      if (allocatedAmountInPaise > 0 && nextTotalAmountInPaise < allocatedAmountInPaise) {
+        throw new AppError(
+          `Cannot reduce Order #${id} total (${nextTotalAmountInPaise} paise) below existing allocated payments (${allocatedAmountInPaise} paise). Manual payment resolution is required.`,
+          409,
+          'PAYMENT_RECONCILIATION_REQUIRED',
+          {
+            orderId: id,
+            nextTotalAmountInPaise,
+            allocatedAmountInPaise,
+          },
+        );
+      }
+
       await tx.orderItem.deleteMany({ where: { orderId: id } });
       await tx.orderItem.createMany({
         data: nextItemsData.map((item) => ({
@@ -434,13 +499,20 @@ export async function updateOrder(id, input) {
       });
     }
 
+    const syncedPaymentStatus =
+      allocatedAmountInPaise > 0
+        ? nextTotalAmountInPaise === allocatedAmountInPaise
+          ? 'PAID'
+          : 'UNPAID'
+        : input.paymentStatus;
+
     const updatedOrder = await tx.order.update({
       where: { id },
       data: {
         customerId: nextCustomerId,
         customerDisplayName: nextCustomerDisplayName,
         totalAmountInPaise: nextTotalAmountInPaise,
-        ...(input.paymentStatus !== undefined ? { paymentStatus: input.paymentStatus } : {}),
+        ...(syncedPaymentStatus !== undefined ? { paymentStatus: syncedPaymentStatus } : {}),
       },
       include: ORDER_INCLUDE,
     });
@@ -454,6 +526,7 @@ export async function cancelOrder(id) {
     const existing = await tx.order.findUnique({
       where: { id },
       include: {
+        paymentAllocations: true,
         items: {
           include: {
             product: {
@@ -469,6 +542,20 @@ export async function cancelOrder(id) {
 
     if (!existing) {
       throw new AppError(`Order with id ${id} not found`, 404, 'ORDER_NOT_FOUND');
+    }
+
+    const allocatedAmountInPaise = (existing.paymentAllocations || []).reduce(
+      (sum, alloc) => sum + alloc.allocatedAmountInPaise,
+      0,
+    );
+
+    if (allocatedAmountInPaise > 0) {
+      throw new AppError(
+        `Order #${id} has ${allocatedAmountInPaise} paise in recorded Khata payments and cannot be cancelled without manual payment resolution.`,
+        409,
+        'PAYMENT_RECONCILIATION_REQUIRED',
+        { orderId: id, allocatedAmountInPaise },
+      );
     }
 
     // Atomic conditional transition ensures stock is restored at most once.

@@ -6,6 +6,9 @@ export const SUPPORTED_INTENTS = [
   'CANCEL_ORDER',
   'RESTOCK_PRODUCT',
   'CHECK_STOCK',
+  'RECORD_PAYMENT',
+  'CHECK_CUSTOMER_BALANCE',
+  'LIST_OUTSTANDING_CUSTOMERS',
   'UNKNOWN',
 ];
 
@@ -26,6 +29,12 @@ export const parsedCommandItemSchema = z.object({
 
 export const aiParsedCommandSchema = z.object({
   intent: z.enum(SUPPORTED_INTENTS),
+  customerId: z
+    .number()
+    .int()
+    .min(1)
+    .nullish()
+    .transform((v) => v ?? null),
   customerName: z
     .string()
     .trim()
@@ -37,6 +46,17 @@ export const aiParsedCommandSchema = z.object({
     .number()
     .int()
     .min(1)
+    .nullish()
+    .transform((v) => v ?? null),
+  amountInPaise: z
+    .number()
+    .int()
+    .min(1)
+    .max(10_000_000)
+    .nullish()
+    .transform((v) => v ?? null),
+  paymentMethod: z
+    .enum(['CASH', 'UPI', 'CARD', 'OTHER'])
     .nullish()
     .transform((v) => v ?? null),
   paymentStatus: z

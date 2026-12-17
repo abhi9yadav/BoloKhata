@@ -28,6 +28,8 @@ describe('Phase 2 Products & Inventory API', () => {
   });
 
   beforeEach(async () => {
+    await prisma.paymentAllocation.deleteMany();
+    await prisma.payment.deleteMany();
     await prisma.stockMovement.deleteMany();
     await prisma.orderItem.deleteMany();
     await prisma.order.deleteMany();

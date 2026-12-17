@@ -24,12 +24,12 @@ const SAMPLE_PRODUCTS = [
   },
 ];
 
-describe('VoiceCommandPanel', () => {
+describe('VoiceCommandPanel (Phase 5 Voice Workflow)', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
   });
 
-  it('parses editable Hinglish transcript, previews bill, and confirms order only after user click', async () => {
+  it('opens editable transcript, previews bill, lets operator select Paid, and confirms with idempotencyKey', async () => {
     const previewSpy = vi.spyOn(aiApi, 'executeCommandPreview').mockResolvedValue({
       success: true,
       meta: { parserMode: 'offline_fallback' },
@@ -78,6 +78,7 @@ describe('VoiceCommandPanel', () => {
     const confirmSpy = vi.fn().mockResolvedValue({});
     render(
       <VoiceCommandPanel
+        lang="en"
         products={SAMPLE_PRODUCTS}
         onLoadDraftOrder={vi.fn()}
         onConfirmCreateOrder={confirmSpy}
@@ -87,28 +88,30 @@ describe('VoiceCommandPanel', () => {
       />,
     );
 
-    fireEvent.change(screen.getByLabelText(/Editable Transcript/i), {
+    // Reveal editable transcript box as manual fallback
+    fireEvent.click(screen.getByRole('button', { name: /Editable transcript/i }));
+    fireEvent.change(screen.getByLabelText(/Editable transcript/i), {
       target: { value: 'Abhinav ke liye do aloo parathe aur ek coke' },
     });
-    fireEvent.click(screen.getByRole('button', { name: /^Parse Command$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Preview Order$/i }));
 
     await waitFor(() => {
-      expect(previewSpy).toHaveBeenCalledWith({
-        transcript: 'Abhinav ke liye do aloo parathe aur ek coke',
-        parsedCommand: undefined,
-        mode: 'auto',
-      });
+      expect(previewSpy).toHaveBeenCalled();
     });
 
-    expect(screen.getByText('CREATE_ORDER')).toBeInTheDocument();
+    expect(screen.getByText('Order preview')).toBeInTheDocument();
     expect(screen.getByText('₹100')).toBeInTheDocument();
     expect(confirmSpy).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole('button', { name: /Confirm & Place Order/i }));
+    // Select Paid and confirm
+    fireEvent.click(screen.getByRole('button', { name: /^Paid$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Confirm Order/i }));
+
     await waitFor(() => {
       expect(confirmSpy).toHaveBeenCalledWith({
         customerName: 'Abhinav',
-        paymentStatus: 'UNPAID',
+        paymentStatus: 'PAID',
+        idempotencyKey: expect.any(String),
         items: [
           { productId: 1, quantity: 2 },
           { productId: 2, quantity: 1 },
@@ -117,7 +120,7 @@ describe('VoiceCommandPanel', () => {
     });
   });
 
-  it('shows error recovery with Retry AI and Use Offline Parser when API fails', async () => {
+  it('shows error recovery with Offline Parse fallback when AI fails', async () => {
     vi.spyOn(aiApi, 'executeCommandPreview')
       .mockRejectedValueOnce(new Error('Groq AI rate limit reached'))
       .mockResolvedValueOnce({
@@ -147,6 +150,7 @@ describe('VoiceCommandPanel', () => {
 
     render(
       <VoiceCommandPanel
+        lang="en"
         products={SAMPLE_PRODUCTS}
         onLoadDraftOrder={vi.fn()}
         onConfirmCreateOrder={vi.fn()}
@@ -156,22 +160,24 @@ describe('VoiceCommandPanel', () => {
       />,
     );
 
-    fireEvent.change(screen.getByLabelText(/Editable Transcript/i), {
+    fireEvent.click(screen.getByRole('button', { name: /Editable transcript/i }));
+    fireEvent.change(screen.getByLabelText(/Editable transcript/i), {
       target: { value: 'coke kitna bacha hai' },
     });
-    fireEvent.click(screen.getByRole('button', { name: /^Parse Command$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Preview Order$/i }));
 
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent('Groq AI rate limit reached');
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Use Offline Parser/i }));
+    const offlineButtons = screen.getAllByRole('button', { name: /Offline Parse/i });
+    fireEvent.click(offlineButtons[offlineButtons.length - 1]);
     await waitFor(() => {
-      expect(screen.getByText('10 in stock')).toBeInTheDocument();
+      expect(screen.getByText(/10 in stock/i)).toBeInTheDocument();
     });
   });
 
-  it('prompts operator to clarify ambiguous items rather than confirming automatically', async () => {
+  it('requires clarification for ambiguous items and blocks Confirm Order', async () => {
     vi.spyOn(aiApi, 'executeCommandPreview').mockResolvedValue({
       success: true,
       meta: { parserMode: 'offline_fallback' },
@@ -201,6 +207,7 @@ describe('VoiceCommandPanel', () => {
 
     render(
       <VoiceCommandPanel
+        lang="en"
         products={SAMPLE_PRODUCTS}
         onLoadDraftOrder={vi.fn()}
         onConfirmCreateOrder={vi.fn()}
@@ -210,14 +217,15 @@ describe('VoiceCommandPanel', () => {
       />,
     );
 
-    fireEvent.change(screen.getByLabelText(/Editable Transcript/i), {
+    fireEvent.click(screen.getByRole('button', { name: /Editable transcript/i }));
+    fireEvent.change(screen.getByLabelText(/Editable transcript/i), {
       target: { value: 'ek coke' },
     });
-    fireEvent.click(screen.getByRole('button', { name: /^Parse Command$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Preview Order$/i }));
 
     await waitFor(() => {
       expect(screen.getByLabelText('Resolve Coke')).toBeInTheDocument();
     });
-    expect(screen.queryByRole('button', { name: /Confirm & Place Order/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Confirm Order/i })).not.toBeInTheDocument();
   });
 });

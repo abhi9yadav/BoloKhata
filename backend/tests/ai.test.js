@@ -42,6 +42,8 @@ describe('Phase 4 AI Voice, Parsing, Matching & Intent Routing', () => {
 
   beforeEach(async () => {
     vi.restoreAllMocks();
+    await prisma.paymentAllocation.deleteMany();
+    await prisma.payment.deleteMany();
     await prisma.stockMovement.deleteMany();
     await prisma.orderItem.deleteMany();
     await prisma.order.deleteMany();

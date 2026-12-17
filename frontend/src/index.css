@@ -1,1 +1,11 @@
 @import "tailwindcss";
+
+@layer base {
+  html,
+  body {
+    background-color: #faf8f4;
+    color: #1c1917;
+    font-family: 'Segoe UI', 'Noto Sans Devanagari', system-ui, -apple-system, sans-serif;
+    overflow-x: hidden;
+  }
+}

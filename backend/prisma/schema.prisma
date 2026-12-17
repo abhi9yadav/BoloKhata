@@ -35,31 +35,37 @@ model Product {
 }
 
 model Customer {
-  id             Int      @id @default(autoincrement())
+  id             Int       @id @default(autoincrement())
   name           String
-  normalizedName String   @unique
+  normalizedName String
   phone          String?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  identifier     String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
   orders         Order[]
+  payments       Payment[]
+
+  @@index([normalizedName])
 }
 
 model Order {
-  id                  Int             @id @default(autoincrement())
+  id                  Int                 @id @default(autoincrement())
   customerId          Int?
   customerDisplayName String
   totalAmountInPaise  Int
-  paymentStatus       String          @default("UNPAID")
-  orderStatus         String          @default("CONFIRMED")
-  idempotencyKey      String          @unique
-  createdAt           DateTime        @default(now())
-  updatedAt           DateTime        @updatedAt
-  customer            Customer?       @relation(fields: [customerId], references: [id])
+  paymentStatus       String              @default("UNPAID")
+  orderStatus         String              @default("CONFIRMED")
+  idempotencyKey      String              @unique
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+  customer            Customer?           @relation(fields: [customerId], references: [id])
   items               OrderItem[]
   stockMovements      StockMovement[]
+  paymentAllocations  PaymentAllocation[]
 
   @@index([orderStatus, createdAt])
   @@index([paymentStatus, createdAt])
+  @@index([customerId, orderStatus])
 }
 
 model OrderItem {
@@ -75,6 +81,33 @@ model OrderItem {
 
   @@unique([orderId, productId])
   @@index([productId])
+}
+
+model Payment {
+  id             Int                 @id @default(autoincrement())
+  customerId     Int
+  amountInPaise  Int
+  paymentMethod  String              @default("CASH")
+  idempotencyKey String              @unique
+  notes          String?
+  timestamp      DateTime            @default(now())
+  customer       Customer            @relation(fields: [customerId], references: [id])
+  allocations    PaymentAllocation[]
+
+  @@index([customerId, timestamp])
+}
+
+model PaymentAllocation {
+  id                     Int      @id @default(autoincrement())
+  paymentId              Int
+  orderId                Int
+  allocatedAmountInPaise Int
+  createdAt              DateTime @default(now())
+  payment                Payment  @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  order                  Order    @relation(fields: [orderId], references: [id])
+
+  @@unique([paymentId, orderId])
+  @@index([orderId])
 }
 
 model StockMovement {

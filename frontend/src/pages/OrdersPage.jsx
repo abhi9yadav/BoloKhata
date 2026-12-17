@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Edit3,
+  Mic,
   Minus,
   Plus,
   Receipt,
@@ -12,7 +13,6 @@ import {
   XCircle,
 } from 'lucide-react';
 import { OrderEditModal } from '../components/OrderEditModal';
-import { VoiceCommandPanel } from '../components/VoiceCommandPanel';
 import {
   cancelOrder,
   createOrder,
@@ -20,7 +20,7 @@ import {
   previewOrder,
   updateOrder,
 } from '../services/ordersApi';
-import { fetchProducts, restockProduct } from '../services/productsApi';
+import { fetchProducts } from '../services/productsApi';
 import { formatPaiseToRupees } from '../utils/currency';
 
 function generateIdempotencyKey() {
@@ -30,7 +30,7 @@ function generateIdempotencyKey() {
   return `order-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-export function OrdersPage() {
+export function OrdersPage({ lang = 'en', initialDraft = null, onConsumeDraft, onGoToVoice }) {
   const [products, setProducts] = useState([]);
   const [orders, setOrders] = useState([]);
   const [loadingData, setLoadingData] = useState(true);
@@ -55,6 +55,16 @@ export function OrdersPage() {
   const [statusFilter, setStatusFilter] = useState('');
   const [editingOrder, setEditingOrder] = useState(null);
   const [confirmCancelId, setConfirmCancelId] = useState(null);
+
+  useEffect(() => {
+    if (initialDraft) {
+      setCustomerName(initialDraft.customerName || '');
+      setPaymentStatus(initialDraft.paymentStatus || 'UNPAID');
+      setDraftItems(initialDraft.items || []);
+      idempotencyKeyRef.current = generateIdempotencyKey();
+      onConsumeDraft?.();
+    }
+  }, [initialDraft, onConsumeDraft]);
 
   const loadData = useCallback(async () => {
     setLoadingData(true);
@@ -177,7 +187,7 @@ export function OrdersPage() {
   }
 
   async function handleConfirmOrder() {
-    if (draftItems.length === 0 || previewError) return;
+    if (draftItems.length === 0 || previewError || confirming) return;
     setConfirming(true);
     setPageError('');
     setSuccessMessage('');
@@ -247,58 +257,31 @@ export function OrdersPage() {
     }
   }
 
-  function handleLoadVoiceDraft({ customerName: nextName, paymentStatus: nextPayment, items }) {
-    setCustomerName(nextName || '');
-    setPaymentStatus(nextPayment || 'UNPAID');
-    setDraftItems(items || []);
-    resetIdempotencyKey();
-    setSuccessMessage('Loaded voice command items into the order builder. Review and confirm below.');
-  }
-
-  async function handleVoiceCreateOrder({ customerName: nextName, paymentStatus: nextPayment, items }) {
-    const result = await createOrder({
-      customerName: nextName,
-      paymentStatus: nextPayment || 'UNPAID',
-      idempotencyKey: generateIdempotencyKey(),
-      items,
-    });
-    const createdOrder = result.data;
-    setSuccessMessage(
-      `Voice order #${createdOrder.id} confirmed for ${createdOrder.customerDisplayName} (${formatPaiseToRupees(createdOrder.totalAmountInPaise)}).`,
-    );
-    await loadData();
-  }
-
-  async function handleVoiceModifyOrder(orderId, payload) {
-    const result = await updateOrder(orderId, payload);
-    setSuccessMessage(`Order #${result.data.id} updated.`);
-    await loadData();
-  }
-
-  async function handleVoiceCancelOrder(orderId) {
-    const result = await cancelOrder(orderId);
-    setSuccessMessage(`Order #${result.data.id} cancelled and stock restored.`);
-    await loadData();
-  }
-
-  async function handleVoiceRestock(productId, payload) {
-    const result = await restockProduct(productId, payload);
-    setSuccessMessage(
-      `Restocked ${result.data.product.name} (${result.data.product.stockQuantity} units in stock).`,
-    );
-    await loadData();
-  }
-
   return (
-    <div className="space-y-8">
-      <VoiceCommandPanel
-        products={products}
-        onLoadDraftOrder={handleLoadVoiceDraft}
-        onConfirmCreateOrder={handleVoiceCreateOrder}
-        onConfirmModifyOrder={handleVoiceModifyOrder}
-        onConfirmCancelOrder={handleVoiceCancelOrder}
-        onConfirmRestock={handleVoiceRestock}
-      />
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-bold text-stone-900">
+            {lang === 'hi' ? 'ऑर्डर और बिलिंग' : 'Orders & Manual Billing'}
+          </h2>
+          <p className="text-sm text-stone-600">
+            {lang === 'hi'
+              ? 'मैनुअल ऑर्डर जोड़ें, बदलें या रद्द करें'
+              : 'Create manual orders, edit bills, or cancel orders'}
+          </p>
+        </div>
+
+        {onGoToVoice && (
+          <button
+            type="button"
+            onClick={onGoToVoice}
+            className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-emerald-700 bg-white px-3.5 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-50"
+          >
+            <Mic className="h-4 w-4" />
+            {lang === 'hi' ? 'वॉइस ऑर्डर' : 'Voice Order'}
+          </button>
+        )}
+      </div>
 
       {pageError && (
         <div
@@ -313,20 +296,22 @@ export function OrdersPage() {
       {successMessage && (
         <div
           role="status"
-          className="flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
+          className="flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900"
         >
           <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
           <span>{successMessage}</span>
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Product Selection & Customer Input */}
-        <section className="space-y-4 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm lg:col-span-7">
+        <section className="space-y-4 rounded-2xl border border-stone-200 bg-white p-4 shadow-xs sm:p-5 lg:col-span-7">
           <div>
-            <h2 className="text-lg font-semibold text-stone-900">New Manual Order</h2>
-            <p className="text-sm text-stone-500">
-              Select menu items and quantities. Prices and totals are computed by the backend.
+            <h3 className="text-base font-semibold text-stone-900">
+              {lang === 'hi' ? 'नया मैनुअल ऑर्डर' : 'New Manual Order'}
+            </h3>
+            <p className="text-xs text-stone-500">
+              Tap items to add. Prices and stock are verified by the backend.
             </p>
           </div>
 
@@ -340,8 +325,8 @@ export function OrdersPage() {
                 type="text"
                 value={customerName}
                 onChange={(e) => setCustomerName(e.target.value)}
-                placeholder="Walk-in Customer (or enter name)"
-                className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-sm text-stone-900 focus:border-amber-600 focus:ring-1 focus:ring-amber-600 focus:outline-none"
+                placeholder="Walk-in Customer"
+                className="mt-1 min-h-11 w-full rounded-xl border border-stone-300 px-3 py-2 text-sm text-stone-900 focus:border-emerald-700 focus:ring-1 focus:ring-emerald-700 focus:outline-none"
               />
             </div>
 
@@ -353,7 +338,7 @@ export function OrdersPage() {
                 id="order-payment-status"
                 value={paymentStatus}
                 onChange={(e) => setPaymentStatus(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 focus:border-amber-600 focus:ring-1 focus:ring-amber-600 focus:outline-none"
+                className="mt-1 min-h-11 w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 focus:border-emerald-700 focus:ring-1 focus:ring-emerald-700 focus:outline-none"
               >
                 <option value="UNPAID">UNPAID</option>
                 <option value="PAID">PAID</option>
@@ -369,7 +354,7 @@ export function OrdersPage() {
               value={productSearch}
               onChange={(e) => setProductSearch(e.target.value)}
               placeholder="Search products or Hindi/Hinglish aliases..."
-              className="w-full rounded-lg border border-stone-300 py-2 pr-3 pl-9 text-sm text-stone-900 focus:border-amber-600 focus:ring-1 focus:ring-amber-600 focus:outline-none"
+              className="min-h-11 w-full rounded-xl border border-stone-300 py-2 pr-3 pl-9 text-sm text-stone-900 focus:border-emerald-700 focus:ring-1 focus:ring-emerald-700 focus:outline-none"
             />
           </div>
 
@@ -377,7 +362,7 @@ export function OrdersPage() {
             <p className="py-8 text-center text-sm text-stone-500">Loading menu items...</p>
           ) : products.length === 0 ? (
             <div className="rounded-xl border border-dashed border-stone-300 py-8 text-center text-sm text-stone-500">
-              No active products found. Add items in the Inventory tab before creating orders.
+              No active products found. Add items in Inventory first.
             </div>
           ) : filteredProducts.length === 0 ? (
             <div className="rounded-xl border border-dashed border-stone-300 py-8 text-center text-sm text-stone-500">
@@ -393,22 +378,24 @@ export function OrdersPage() {
                     type="button"
                     disabled={outOfStock}
                     onClick={() => addDraftItem(product)}
-                    className="flex items-start justify-between gap-2 rounded-xl border border-stone-200 bg-stone-50/70 p-3 text-left transition hover:border-amber-500 hover:bg-amber-50/50 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="flex min-h-14 items-center justify-between gap-2 rounded-xl border border-stone-200 bg-stone-50/70 p-3 text-left transition hover:border-emerald-600 hover:bg-emerald-50/50 disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    <div>
-                      <div className="text-sm font-semibold text-stone-900">{product.name}</div>
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-semibold text-stone-900">
+                        {product.name}
+                      </div>
                       <div className="text-xs text-stone-500">
                         {product.category}
                         {product.trackInventory
-                          ? ` • ${product.stockQuantity} in stock`
+                          ? ` • ${product.stockQuantity} left`
                           : ' • Freshly prepared'}
                       </div>
                     </div>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex shrink-0 items-center gap-1.5">
                       <span className="text-sm font-bold text-stone-900">
                         {formatPaiseToRupees(product.priceInPaise)}
                       </span>
-                      <Plus className="h-4 w-4 text-amber-600" />
+                      <Plus className="h-4 w-4 text-emerald-700" />
                     </div>
                   </button>
                 );
@@ -418,12 +405,12 @@ export function OrdersPage() {
         </section>
 
         {/* Draft Cart & Backend Bill Preview */}
-        <section className="flex flex-col justify-between rounded-2xl border border-stone-200 bg-white p-5 shadow-sm lg:col-span-5">
+        <section className="flex flex-col justify-between rounded-2xl border border-stone-200 bg-white p-4 shadow-xs sm:p-5 lg:col-span-5">
           <div>
             <div className="flex items-center justify-between border-b border-stone-100 pb-3">
               <div className="flex items-center gap-2">
-                <Receipt className="h-5 w-5 text-amber-600" />
-                <h2 className="text-lg font-semibold text-stone-900">Bill Preview</h2>
+                <Receipt className="h-5 w-5 text-emerald-700" />
+                <h3 className="text-base font-semibold text-stone-900">Bill Preview</h3>
               </div>
               {draftItems.length > 0 && (
                 <button
@@ -443,7 +430,7 @@ export function OrdersPage() {
               <div className="py-12 text-center">
                 <ShoppingBag className="mx-auto h-9 w-9 text-stone-300" />
                 <p className="mt-2 text-sm text-stone-500">
-                  Select items on the left to preview the bill.
+                  Tap items on the menu to preview the bill.
                 </p>
               </div>
             ) : (
@@ -483,29 +470,29 @@ export function OrdersPage() {
                             type="button"
                             aria-label={`Decrease ${draftItem.name}`}
                             onClick={() => updateDraftQuantity(draftItem.productId, -1)}
-                            className="rounded-md border border-stone-300 p-1 text-stone-700 hover:bg-stone-50"
+                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-stone-300 text-stone-700 hover:bg-stone-50"
                           >
                             <Minus className="h-3.5 w-3.5" />
                           </button>
-                          <span className="w-6 text-center font-medium text-stone-900">
+                          <span className="w-6 text-center font-semibold text-stone-900">
                             {draftItem.quantity}
                           </span>
                           <button
                             type="button"
                             aria-label={`Increase ${draftItem.name}`}
                             onClick={() => updateDraftQuantity(draftItem.productId, 1)}
-                            className="rounded-md border border-stone-300 p-1 text-stone-700 hover:bg-stone-50"
+                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-stone-300 text-stone-700 hover:bg-stone-50"
                           >
                             <Plus className="h-3.5 w-3.5" />
                           </button>
-                          <span className="w-16 text-right font-semibold text-stone-900">
+                          <span className="w-14 text-right font-semibold text-stone-900">
                             {previewLine ? formatPaiseToRupees(previewLine.subtotalInPaise) : '—'}
                           </span>
                           <button
                             type="button"
                             aria-label={`Remove ${draftItem.name}`}
                             onClick={() => removeDraftItem(draftItem.productId)}
-                            className="rounded-md p-1 text-red-600 hover:bg-red-50"
+                            className="flex h-8 w-8 items-center justify-center rounded-lg text-red-600 hover:bg-red-50"
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>
@@ -521,7 +508,7 @@ export function OrdersPage() {
           <div className="mt-4 border-t border-stone-200 pt-4">
             <div className="flex items-center justify-between text-base">
               <span className="font-medium text-stone-700">Total Bill</span>
-              <span className="text-xl font-bold text-stone-900">
+              <span className="text-2xl font-bold text-emerald-700">
                 {previewLoading
                   ? 'Calculating...'
                   : preview
@@ -536,7 +523,7 @@ export function OrdersPage() {
               disabled={
                 draftItems.length === 0 || previewLoading || Boolean(previewError) || confirming
               }
-              className="mt-4 w-full rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
+              className="mt-4 min-h-12 w-full rounded-xl bg-emerald-700 px-4 py-3 text-base font-semibold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {confirming ? 'Confirming Order...' : 'Confirm Order'}
             </button>
@@ -545,25 +532,25 @@ export function OrdersPage() {
       </div>
 
       {/* Order History */}
-      <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
+      <section className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-100 pb-4">
           <div>
-            <h2 className="text-lg font-semibold text-stone-900">Order History</h2>
+            <h3 className="text-base font-semibold text-stone-900">Order History</h3>
             <p className="text-xs text-stone-500">
               Confirmed orders deduct packaged stock automatically; cancellations restore it once.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative">
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+            <div className="relative flex-1 sm:w-56">
               <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-stone-400" />
               <input
                 type="search"
                 aria-label="Search order history"
                 value={historySearch}
                 onChange={(e) => setHistorySearch(e.target.value)}
-                placeholder="Search customer, item, or #id..."
-                className="rounded-lg border border-stone-300 py-1.5 pr-3 pl-9 text-sm text-stone-900 focus:border-amber-600 focus:ring-1 focus:ring-amber-600 focus:outline-none"
+                placeholder="Search customer, item, #id..."
+                className="min-h-10 w-full rounded-xl border border-stone-300 py-1.5 pr-3 pl-9 text-sm text-stone-900 focus:border-emerald-700 focus:ring-1 focus:ring-emerald-700 focus:outline-none"
               />
             </div>
 
@@ -571,7 +558,7 @@ export function OrdersPage() {
               aria-label="Filter orders by status"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm text-stone-800 focus:border-amber-600 focus:ring-1 focus:ring-amber-600 focus:outline-none"
+              className="min-h-10 rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-sm text-stone-800 focus:border-emerald-700 focus:ring-1 focus:ring-emerald-700 focus:outline-none"
             >
               <option value="">All Statuses</option>
               <option value="CONFIRMED">Confirmed</option>
@@ -597,8 +584,8 @@ export function OrdersPage() {
                       : 'border-stone-200 bg-white'
                   }`}
                 >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-semibold text-stone-900">Order #{order.id}</span>
                         <span className="text-sm text-stone-700">
@@ -616,7 +603,7 @@ export function OrdersPage() {
                         <span
                           className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
                             order.paymentStatus === 'PAID'
-                              ? 'bg-sky-100 text-sky-800'
+                              ? 'bg-emerald-50 text-emerald-800'
                               : 'bg-amber-100 text-amber-800'
                           }`}
                         >
@@ -628,21 +615,19 @@ export function OrdersPage() {
                       </p>
                     </div>
 
-                    <div className="text-right">
-                      <div className="text-base font-bold text-stone-900">
-                        {formatPaiseToRupees(order.totalAmountInPaise)}
-                      </div>
+                    <div className="text-base font-bold text-stone-900">
+                      {formatPaiseToRupees(order.totalAmountInPaise)}
                     </div>
                   </div>
 
                   <ul className="mt-3 space-y-1 border-t border-stone-100 pt-2.5 text-xs text-stone-700">
                     {order.items.map((item) => (
-                      <li key={item.id} className="flex items-center justify-between">
-                        <span>
+                      <li key={item.id} className="flex items-center justify-between gap-2">
+                        <span className="truncate">
                           {item.productNameSnapshot} × {item.quantity} (
                           {formatPaiseToRupees(item.unitPriceInPaise)} each)
                         </span>
-                        <span className="font-medium text-stone-900">
+                        <span className="shrink-0 font-medium text-stone-900">
                           {formatPaiseToRupees(item.subtotalInPaise)}
                         </span>
                       </li>
@@ -654,7 +639,7 @@ export function OrdersPage() {
                       <button
                         type="button"
                         onClick={() => handleTogglePayment(order)}
-                        className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50"
+                        className="min-h-10 rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-50"
                       >
                         {order.paymentStatus === 'PAID' ? 'Mark Unpaid' : 'Mark Paid'}
                       </button>
@@ -663,25 +648,25 @@ export function OrdersPage() {
                         type="button"
                         aria-label={`Edit Order #${order.id}`}
                         onClick={() => setEditingOrder(order)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50"
+                        className="inline-flex min-h-10 items-center gap-1 rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-50"
                       >
                         <Edit3 className="h-3.5 w-3.5" />
                         Edit
                       </button>
 
                       {confirmCancelId === order.id ? (
-                        <div className="inline-flex items-center gap-1">
+                        <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => handleCancelOrder(order.id)}
-                            className="rounded-lg bg-red-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-red-700"
+                            className="min-h-10 rounded-xl bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700"
                           >
                             Confirm Cancel
                           </button>
                           <button
                             type="button"
                             onClick={() => setConfirmCancelId(null)}
-                            className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs text-stone-600 hover:bg-stone-50"
+                            className="min-h-10 rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs text-stone-600 hover:bg-stone-50"
                           >
                             Keep
                           </button>
@@ -691,7 +676,7 @@ export function OrdersPage() {
                           type="button"
                           aria-label={`Cancel Order #${order.id}`}
                           onClick={() => setConfirmCancelId(order.id)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-red-700 hover:border-red-200 hover:bg-red-50"
+                          className="inline-flex min-h-10 items-center gap-1 rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:border-red-200 hover:bg-red-50"
                         >
                           <XCircle className="h-3.5 w-3.5" />
                           Cancel Order

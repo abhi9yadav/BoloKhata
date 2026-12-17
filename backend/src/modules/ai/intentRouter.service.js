@@ -1,8 +1,78 @@
 import { AppError } from '../../middleware/errorHandler.js';
+import {
+  getCustomerBalance,
+  listCustomers,
+  listOutstandingCustomers,
+} from '../customers/customers.service.js';
 import { getOrderById, listOrders, previewOrder } from '../orders/orders.service.js';
 import { listProducts } from '../products/products.service.js';
 import { aiParsedCommandSchema } from './ai.schema.js';
 import { matchCommandItems } from './productMatcher.service.js';
+
+async function resolveTargetCustomer({ customerId, customerName }) {
+  const allCustomers = await listCustomers();
+
+  if (customerId) {
+    const found = allCustomers.find((c) => c.id === customerId);
+    if (!found) {
+      return {
+        status: 'NOT_FOUND',
+        message: `Customer #${customerId} not found.`,
+        customer: null,
+        candidates: [],
+      };
+    }
+    return { status: 'FOUND', customer: found, candidates: [] };
+  }
+
+  if (!customerName) {
+    return {
+      status: 'MISSING',
+      message: 'Please specify the customer name.',
+      customer: null,
+      candidates: [],
+    };
+  }
+
+  const target = customerName.trim().toLocaleLowerCase();
+  const exactMatches = allCustomers.filter(
+    (c) => c.name.trim().toLocaleLowerCase() === target,
+  );
+
+  if (exactMatches.length === 1) {
+    return { status: 'FOUND', customer: exactMatches[0], candidates: [] };
+  }
+  if (exactMatches.length > 1) {
+    return {
+      status: 'AMBIGUOUS',
+      message: `Multiple customers named "${customerName}" exist. Please select which customer.`,
+      customer: null,
+      candidates: exactMatches,
+    };
+  }
+
+  const partialMatches = allCustomers.filter((c) =>
+    c.name.trim().toLocaleLowerCase().includes(target),
+  );
+  if (partialMatches.length === 1) {
+    return { status: 'FOUND', customer: partialMatches[0], candidates: [] };
+  }
+  if (partialMatches.length > 1) {
+    return {
+      status: 'AMBIGUOUS',
+      message: `Multiple customers match "${customerName}". Please select which customer.`,
+      customer: null,
+      candidates: partialMatches,
+    };
+  }
+
+  return {
+    status: 'NOT_FOUND',
+    message: `No customer named "${customerName}" found in Khata.`,
+    customer: null,
+    candidates: [],
+  };
+}
 
 async function findTargetConfirmedOrder({ orderId, customerName }) {
   if (orderId) {
@@ -284,6 +354,130 @@ export async function buildExecutionPreview(rawParsedCommand) {
           ? 'Some requested products were ambiguous or not found in the catalogue.'
           : null,
         matchedItems,
+      };
+    }
+
+    case 'RECORD_PAYMENT': {
+      const target = await resolveTargetCustomer({
+        customerId: parsedCommand.customerId,
+        customerName: parsedCommand.customerName,
+      });
+
+      if (target.status !== 'FOUND') {
+        return {
+          intent: 'RECORD_PAYMENT',
+          requiresConfirmation: false,
+          requiresClarification: true,
+          clarificationReason: target.message,
+          customer: null,
+          customerCandidates: target.candidates,
+          amountInPaise: parsedCommand.amountInPaise,
+          paymentMethod: parsedCommand.paymentMethod || 'CASH',
+          currentBalance: null,
+          projectedBalanceInPaise: null,
+        };
+      }
+
+      const balance = await getCustomerBalance(target.customer.id);
+      const amountInPaise = parsedCommand.amountInPaise;
+
+      if (!amountInPaise || amountInPaise <= 0) {
+        return {
+          intent: 'RECORD_PAYMENT',
+          requiresConfirmation: false,
+          requiresClarification: true,
+          clarificationReason: 'Specify a valid payment amount in rupees.',
+          customer: target.customer,
+          customerCandidates: [],
+          amountInPaise: null,
+          paymentMethod: parsedCommand.paymentMethod || 'CASH',
+          currentBalance: balance,
+          projectedBalanceInPaise: null,
+        };
+      }
+
+      if (balance.outstandingBalanceInPaise <= 0) {
+        return {
+          intent: 'RECORD_PAYMENT',
+          requiresConfirmation: false,
+          requiresClarification: true,
+          clarificationReason: `${target.customer.name} currently has ₹0 outstanding balance.`,
+          customer: target.customer,
+          customerCandidates: [],
+          amountInPaise,
+          paymentMethod: parsedCommand.paymentMethod || 'CASH',
+          currentBalance: balance,
+          projectedBalanceInPaise: 0,
+        };
+      }
+
+      if (amountInPaise > balance.outstandingBalanceInPaise) {
+        return {
+          intent: 'RECORD_PAYMENT',
+          requiresConfirmation: false,
+          requiresClarification: true,
+          clarificationReason: `Amount ₹${(amountInPaise / 100).toFixed(2).replace(/\.00$/, '')} exceeds ${target.customer.name}'s outstanding balance of ₹${(balance.outstandingBalanceInPaise / 100).toFixed(2).replace(/\.00$/, '')}.`,
+          customer: target.customer,
+          customerCandidates: [],
+          amountInPaise,
+          paymentMethod: parsedCommand.paymentMethod || 'CASH',
+          currentBalance: balance,
+          projectedBalanceInPaise: null,
+        };
+      }
+
+      return {
+        intent: 'RECORD_PAYMENT',
+        requiresConfirmation: true,
+        requiresClarification: false,
+        clarificationReason: null,
+        customer: target.customer,
+        customerCandidates: [],
+        amountInPaise,
+        paymentMethod: parsedCommand.paymentMethod || 'CASH',
+        currentBalance: balance,
+        projectedBalanceInPaise: balance.outstandingBalanceInPaise - amountInPaise,
+      };
+    }
+
+    case 'CHECK_CUSTOMER_BALANCE': {
+      const target = await resolveTargetCustomer({
+        customerId: parsedCommand.customerId,
+        customerName: parsedCommand.customerName,
+      });
+
+      if (target.status !== 'FOUND') {
+        return {
+          intent: 'CHECK_CUSTOMER_BALANCE',
+          requiresConfirmation: false,
+          requiresClarification: true,
+          clarificationReason: target.message,
+          customer: null,
+          customerCandidates: target.candidates,
+          balance: null,
+        };
+      }
+
+      const balance = await getCustomerBalance(target.customer.id);
+      return {
+        intent: 'CHECK_CUSTOMER_BALANCE',
+        requiresConfirmation: false,
+        requiresClarification: false,
+        clarificationReason: null,
+        customer: target.customer,
+        customerCandidates: [],
+        balance,
+      };
+    }
+
+    case 'LIST_OUTSTANDING_CUSTOMERS': {
+      const outstanding = await listOutstandingCustomers();
+      return {
+        intent: 'LIST_OUTSTANDING_CUSTOMERS',
+        requiresConfirmation: false,
+        requiresClarification: false,
+        clarificationReason: null,
+        outstanding,
       };
     }
 

@@ -337,7 +337,7 @@ export function ProductFormModal({ product, categories = [], onClose, onSubmit }
             <button
               type="submit"
               disabled={submitting}
-              className="rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-60"
+              className="min-h-11 rounded-xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {submitting ? 'Saving...' : isEditing ? 'Save Changes' : 'Add Product'}
             </button>
