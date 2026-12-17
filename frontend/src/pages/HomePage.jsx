@@ -4,7 +4,15 @@ import { VoiceCommandPanel } from '../components/VoiceCommandPanel';
 import { UI_LABELS } from '../i18n/labels';
 import { recordCustomerPayment } from '../services/khataApi';
 import { cancelOrder, createOrder, fetchOrders, updateOrder } from '../services/ordersApi';
-import { fetchLowStockProducts, fetchProducts, restockProduct } from '../services/productsApi';
+import {
+  adjustProductStock,
+  bulkRestockProducts,
+  createProduct,
+  fetchLowStockProducts,
+  fetchProducts,
+  restockProduct,
+  updateProduct,
+} from '../services/productsApi';
 import { formatPaiseToRupees } from '../utils/currency';
 
 function isSameLocalDay(isoDateString, now = new Date()) {
@@ -98,6 +106,39 @@ export function HomePage({ lang = 'en', onNavigate, onOpenManualOrder }) {
     await loadHomeData();
   }
 
+  async function handleConfirmBulkRestock(payload) {
+    const result = await bulkRestockProducts(payload);
+    const updatedNames = (result.data?.items || [])
+      .map((item) => `${item.product.name} (${item.product.stockQuantity})`)
+      .join(', ');
+    setSuccessMessage(`Restocked: ${updatedNames}`);
+    await loadHomeData();
+  }
+
+  async function handleConfirmCreateProduct(payload) {
+    const result = await createProduct(payload);
+    setSuccessMessage(
+      `Added ${result.data.name} (${formatPaiseToRupees(result.data.priceInPaise)}) to inventory.`,
+    );
+    await loadHomeData();
+  }
+
+  async function handleConfirmUpdateProduct(id, payload) {
+    const result = await updateProduct(id, payload);
+    setSuccessMessage(
+      `Updated ${result.data.name} (${formatPaiseToRupees(result.data.priceInPaise)}).`,
+    );
+    await loadHomeData();
+  }
+
+  async function handleConfirmAdjustStock(payload) {
+    const result = await adjustProductStock(payload);
+    setSuccessMessage(
+      `Adjusted ${result.data.product.name} stock to ${result.data.product.stockQuantity}.`,
+    );
+    await loadHomeData();
+  }
+
   async function handleConfirmRecordPayment(customerId, payload) {
     const result = await recordCustomerPayment(customerId, payload);
     setSuccessMessage(
@@ -173,6 +214,10 @@ export function HomePage({ lang = 'en', onNavigate, onOpenManualOrder }) {
         onConfirmModifyOrder={handleConfirmModifyOrder}
         onConfirmCancelOrder={handleConfirmCancelOrder}
         onConfirmRestock={handleConfirmRestock}
+        onConfirmBulkRestock={handleConfirmBulkRestock}
+        onConfirmCreateProduct={handleConfirmCreateProduct}
+        onConfirmUpdateProduct={handleConfirmUpdateProduct}
+        onConfirmAdjustStock={handleConfirmAdjustStock}
         onConfirmRecordPayment={handleConfirmRecordPayment}
       />
 

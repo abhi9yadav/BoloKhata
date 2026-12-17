@@ -34,6 +34,8 @@ export function toProductDto(product) {
     stockQuantity: product.stockQuantity,
     lowStockThreshold: product.lowStockThreshold,
     trackInventory: product.trackInventory,
+    unit: product.unit || 'piece',
+    unitsPerPack: product.unitsPerPack ?? null,
     isActive: product.isActive,
     isLowStock,
     createdAt: product.createdAt,

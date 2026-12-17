@@ -98,7 +98,10 @@ function toCandidateSummary(product) {
     aliases: product.aliases || [],
     priceInPaise: product.priceInPaise,
     stockQuantity: product.stockQuantity,
+    lowStockThreshold: product.lowStockThreshold,
     trackInventory: product.trackInventory,
+    unit: product.unit || 'piece',
+    unitsPerPack: product.unitsPerPack ?? null,
   };
 }
 
@@ -314,6 +317,8 @@ export function matchCommandItems(items = [], activeProducts = []) {
     return {
       ...match,
       quantity: item.quantity,
+      unitType: item.unitType || 'UNIT',
+      packUnitLabel: item.packUnitLabel || null,
       ...(item.action ? { action: item.action } : {}),
     };
   });

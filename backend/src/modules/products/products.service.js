@@ -7,6 +7,7 @@ export const MOVEMENT_TYPES = Object.freeze({
   RESTOCK: 'RESTOCK',
   SALE: 'SALE',
   ADJUSTMENT: 'ADJUSTMENT',
+  DAMAGED: 'DAMAGED',
   ORDER_EDIT: 'ORDER_EDIT',
   ORDER_CANCEL: 'ORDER_CANCEL',
 });
@@ -93,6 +94,16 @@ export async function getProductById(id) {
 }
 
 export async function createProduct(input) {
+  if (input.idempotencyKey) {
+    const existingOp = await prisma.inventoryOperation.findUnique({
+      where: { idempotencyKey: input.idempotencyKey },
+      include: { movements: { include: { product: true } } },
+    });
+    if (existingOp?.movements?.[0]?.product) {
+      return toProductDto(existingOp.movements[0].product);
+    }
+  }
+
   const created = await prisma.$transaction(async (tx) => {
     await assertNoDuplicateActiveName(tx, input.name);
 
@@ -107,15 +118,32 @@ export async function createProduct(input) {
         stockQuantity,
         lowStockThreshold: input.lowStockThreshold,
         trackInventory: input.trackInventory,
+        unit: input.unit || 'piece',
+        unitsPerPack: input.unitsPerPack ?? null,
         isActive: true,
       },
     });
+
+    let operationId = null;
+    if (input.idempotencyKey) {
+      const op = await tx.inventoryOperation.create({
+        data: {
+          operationType: 'CREATE_PRODUCT',
+          idempotencyKey: input.idempotencyKey,
+          summary: `Created product ${product.name}`,
+        },
+      });
+      operationId = op.id;
+    }
 
     if (product.trackInventory && stockQuantity > 0) {
       await tx.stockMovement.create({
         data: {
           productId: product.id,
+          operationId,
           quantityChange: stockQuantity,
+          previousStock: 0,
+          newStock: stockQuantity,
           movementType: MOVEMENT_TYPES.INITIAL_STOCK,
           reason: input.initialStockReason || 'Opening stock on product creation',
         },
@@ -129,6 +157,23 @@ export async function createProduct(input) {
 }
 
 export async function updateProduct(id, input) {
+  if (input.idempotencyKey) {
+    const existingPrice = await prisma.priceHistory.findUnique({
+      where: { idempotencyKey: input.idempotencyKey },
+      include: { product: true },
+    });
+    if (existingPrice?.product) {
+      return toProductDto(existingPrice.product);
+    }
+    const existingOp = await prisma.inventoryOperation.findUnique({
+      where: { idempotencyKey: input.idempotencyKey },
+      include: { movements: { include: { product: true } } },
+    });
+    if (existingOp?.movements?.[0]?.product) {
+      return toProductDto(existingOp.movements[0].product);
+    }
+  }
+
   const updated = await prisma.$transaction(async (tx) => {
     const existing = await tx.product.findUnique({ where: { id } });
 
@@ -164,6 +209,8 @@ export async function updateProduct(id, input) {
     }
 
     const stockDelta = nextStockQuantity - existing.stockQuantity;
+    const priceChanged =
+      input.priceInPaise !== undefined && input.priceInPaise !== existing.priceInPaise;
 
     const product = await tx.product.update({
       where: { id },
@@ -176,15 +223,44 @@ export async function updateProduct(id, input) {
           ? { lowStockThreshold: input.lowStockThreshold }
           : {}),
         ...(input.trackInventory !== undefined ? { trackInventory: input.trackInventory } : {}),
+        ...(input.unit !== undefined ? { unit: input.unit } : {}),
+        ...(input.unitsPerPack !== undefined ? { unitsPerPack: input.unitsPerPack } : {}),
         stockQuantity: nextStockQuantity,
       },
     });
 
+    if (priceChanged) {
+      await tx.priceHistory.create({
+        data: {
+          productId: product.id,
+          oldPriceInPaise: existing.priceInPaise,
+          newPriceInPaise: input.priceInPaise,
+          reason: input.priceChangeReason || 'Selling price updated',
+          ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
+        },
+      });
+    }
+
     if (stockDelta !== 0 && (nextTrackInventory || existing.trackInventory)) {
+      let operationId = null;
+      if (input.idempotencyKey && !priceChanged) {
+        const op = await tx.inventoryOperation.create({
+          data: {
+            operationType: 'ADJUST_STOCK',
+            idempotencyKey: input.idempotencyKey,
+            summary: `Adjusted ${product.name} stock ${existing.stockQuantity} -> ${nextStockQuantity}`,
+          },
+        });
+        operationId = op.id;
+      }
+
       await tx.stockMovement.create({
         data: {
           productId: product.id,
+          operationId,
           quantityChange: stockDelta,
+          previousStock: existing.stockQuantity,
+          newStock: nextStockQuantity,
           movementType: MOVEMENT_TYPES.ADJUSTMENT,
           reason:
             input.adjustmentReason ||
@@ -216,7 +292,21 @@ export async function softDeleteProduct(id) {
   return toProductDto(deleted);
 }
 
-export async function restockProduct(id, { quantity, reason }) {
+export async function restockProduct(id, { quantity, reason, idempotencyKey }) {
+  if (idempotencyKey) {
+    const existingOp = await prisma.inventoryOperation.findUnique({
+      where: { idempotencyKey },
+      include: { movements: { include: { product: true } } },
+    });
+    if (existingOp?.movements?.[0]) {
+      return {
+        product: toProductDto(existingOp.movements[0].product),
+        movement: existingOp.movements[0],
+        idempotentReplay: true,
+      };
+    }
+  }
+
   const result = await prisma.$transaction(async (tx) => {
     const existing = await tx.product.findUnique({ where: { id } });
 
@@ -232,6 +322,18 @@ export async function restockProduct(id, { quantity, reason }) {
       );
     }
 
+    let operationId = null;
+    if (idempotencyKey) {
+      const op = await tx.inventoryOperation.create({
+        data: {
+          operationType: 'RESTOCK_PRODUCT',
+          idempotencyKey,
+          summary: `Restocked ${existing.name} by +${quantity}`,
+        },
+      });
+      operationId = op.id;
+    }
+
     const updatedProduct = await tx.product.update({
       where: { id },
       data: {
@@ -244,7 +346,10 @@ export async function restockProduct(id, { quantity, reason }) {
     const movement = await tx.stockMovement.create({
       data: {
         productId: id,
+        operationId,
         quantityChange: quantity,
+        previousStock: existing.stockQuantity,
+        newStock: updatedProduct.stockQuantity,
         movementType: MOVEMENT_TYPES.RESTOCK,
         reason: reason || 'Manual restock',
       },
@@ -253,6 +358,7 @@ export async function restockProduct(id, { quantity, reason }) {
     return {
       product: toProductDto(updatedProduct),
       movement,
+      idempotentReplay: false,
     };
   });
 

@@ -132,6 +132,7 @@ export function ReportsPage({ lang = 'en' }) {
   const totals = summary?.totals || {
     totalSalesInPaise: 0,
     totalOrders: 0,
+    totalQuantitySold: 0,
     liveOrdersCount: 0,
     historicalOrdersCount: 0,
   };
@@ -297,7 +298,7 @@ export function ReportsPage({ lang = 'en' }) {
       )}
 
       {/* Summary KPIs */}
-      <section className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
+      <section className="grid grid-cols-2 gap-3 sm:grid-cols-5 sm:gap-3">
         <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
           <p className="text-xs font-medium text-stone-500">{t.totalSales}</p>
           <p className="mt-1 text-2xl font-bold text-stone-900">
@@ -311,6 +312,12 @@ export function ReportsPage({ lang = 'en' }) {
           </p>
           <p className="text-[11px] text-stone-500">
             Live: {totals.liveOrdersCount} • CSV: {totals.historicalOrdersCount}
+          </p>
+        </div>
+        <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
+          <p className="text-xs font-medium text-stone-500">{t.totalQuantitySold}</p>
+          <p className="mt-1 text-2xl font-bold text-stone-900">
+            {loading && !summary ? '—' : totals.totalQuantitySold ?? 0}
           </p>
         </div>
         <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">

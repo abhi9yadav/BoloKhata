@@ -57,7 +57,10 @@ export const createProductBodySchema = z.object({
   stockQuantity: strictNonNegativeInt('stockQuantity').default(0),
   lowStockThreshold: strictNonNegativeInt('lowStockThreshold').default(5),
   trackInventory: z.boolean().default(true),
+  unit: z.string().trim().min(1).max(30).default('piece'),
+  unitsPerPack: strictPositiveInt('unitsPerPack').nullable().optional(),
   initialStockReason: z.string().trim().max(200).optional(),
+  idempotencyKey: z.string().trim().min(1).max(128).optional(),
 });
 
 export const updateProductBodySchema = z
@@ -69,7 +72,11 @@ export const updateProductBodySchema = z
     stockQuantity: strictNonNegativeInt('stockQuantity').optional(),
     lowStockThreshold: strictNonNegativeInt('lowStockThreshold').optional(),
     trackInventory: z.boolean().optional(),
+    unit: z.string().trim().min(1).max(30).optional(),
+    unitsPerPack: strictPositiveInt('unitsPerPack').nullable().optional(),
     adjustmentReason: z.string().trim().max(200).optional(),
+    priceChangeReason: z.string().trim().max(200).optional(),
+    idempotencyKey: z.string().trim().min(1).max(128).optional(),
   })
   .refine(
     (data) =>
@@ -79,11 +86,14 @@ export const updateProductBodySchema = z
       data.priceInPaise !== undefined ||
       data.stockQuantity !== undefined ||
       data.lowStockThreshold !== undefined ||
-      data.trackInventory !== undefined,
+      data.trackInventory !== undefined ||
+      data.unit !== undefined ||
+      data.unitsPerPack !== undefined,
     { message: 'At least one field must be provided for update' },
   );
 
 export const restockProductBodySchema = z.object({
   quantity: strictPositiveInt('quantity'),
   reason: z.string().trim().min(1, 'Reason cannot be empty').max(200).optional(),
+  idempotencyKey: z.string().trim().min(1).max(128).optional(),
 });

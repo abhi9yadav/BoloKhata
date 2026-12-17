@@ -103,6 +103,7 @@ export async function getReportsSummary({ startDate, endDate, source = 'all' } =
   const hourMap = new Map();
 
   let totalSalesInPaise = 0;
+  let totalQuantitySold = 0;
 
   for (const order of normalizedOrders) {
     totalSalesInPaise += order.totalInPaise;
@@ -130,6 +131,7 @@ export async function getReportsSummary({ startDate, endDate, source = 'all' } =
 
     const seenItemsInOrder = new Set();
     for (const item of order.items) {
+      totalQuantitySold += item.quantity;
       const key = item.itemName.trim().toLocaleLowerCase();
       const existingItem = itemMap.get(key) || {
         itemName: item.itemName.trim(),
@@ -172,6 +174,7 @@ export async function getReportsSummary({ startDate, endDate, source = 'all' } =
     totals: {
       totalSalesInPaise,
       totalOrders: normalizedOrders.length,
+      totalQuantitySold,
       liveOrdersCount: liveOrders.length,
       historicalOrdersCount: historicalOrders.length,
     },
@@ -322,6 +325,11 @@ export async function exportReportsCsv(filters = {}) {
       summary.totals.totalOrders,
       (summary.totals.totalSalesInPaise / 100).toFixed(2),
     ]
+      .map(escapeCsvCell)
+      .join(','),
+  );
+  lines.push(
+    ['SUMMARY', 'Total Quantity Sold', summary.totals.totalQuantitySold, '0.00']
       .map(escapeCsvCell)
       .join(','),
   );

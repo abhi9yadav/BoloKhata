@@ -270,4 +270,133 @@ describe('VoiceCommandPanel (Phase 5 Voice Workflow)', () => {
       window.MediaRecorder = originalMediaRecorder;
     }
   });
+
+  it('supports Phase 10 multi-product restock, voice product creation, and price updates with explicit confirmation', async () => {
+    const bulkSpy = vi.fn().mockResolvedValue({});
+    const createProdSpy = vi.fn().mockResolvedValue({});
+    const updateProdSpy = vi.fn().mockResolvedValue({});
+
+    const previewSpy = vi.spyOn(aiApi, 'executeCommandPreview').mockResolvedValueOnce({
+      success: true,
+      meta: { parserMode: 'offline_fallback' },
+      data: {
+        parsedCommand: {
+          intent: 'RESTOCK_MULTIPLE_PRODUCTS',
+          items: [{ productName: 'Coca-Cola', quantity: 50 }],
+        },
+        preview: {
+          intent: 'RESTOCK_MULTIPLE_PRODUCTS',
+          requiresConfirmation: true,
+          requiresClarification: false,
+          matchedItems: [
+            {
+              rawProductName: 'coke',
+              quantity: 50,
+              unitType: 'UNIT',
+              status: 'MATCHED',
+              product: SAMPLE_PRODUCTS[1],
+              candidates: [],
+            },
+          ],
+          restockItems: [
+            {
+              rawProductName: 'coke',
+              status: 'MATCHED',
+              product: SAMPLE_PRODUCTS[1],
+              previousStock: 10,
+              incomingQuantity: 50,
+              resultingStock: 60,
+              missingPackSize: false,
+              nonTracked: false,
+            },
+          ],
+          reason: 'Voice bulk restock',
+        },
+      },
+    });
+
+    render(
+      <VoiceCommandPanel
+        lang="en"
+        context="inventory"
+        products={SAMPLE_PRODUCTS}
+        onConfirmRestock={vi.fn()}
+        onConfirmBulkRestock={bulkSpy}
+        onConfirmCreateProduct={createProdSpy}
+        onConfirmUpdateProduct={updateProdSpy}
+        onConfirmAdjustStock={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Editable transcript/i }));
+    fireEvent.change(screen.getByLabelText(/Editable transcript/i), {
+      target: { value: 'Aaj 50 coke aaye hain' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^Preview Order$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Previous: 10 \+ Incoming: 50 → Resulting: 60/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Confirm Restock/i }));
+    await waitFor(() => {
+      expect(bulkSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          items: [{ productId: 2, quantity: 50, reason: 'Voice bulk restock' }],
+          idempotencyKey: expect.any(String),
+        }),
+      );
+    });
+
+    // Test editable voice price update preview
+    previewSpy.mockResolvedValueOnce({
+      success: true,
+      meta: { parserMode: 'offline_fallback' },
+      data: {
+        parsedCommand: {
+          intent: 'UPDATE_PRODUCT_PRICE',
+          priceInPaise: 3500,
+          items: [{ productName: 'Coca-Cola', quantity: 1 }],
+        },
+        preview: {
+          intent: 'UPDATE_PRODUCT_PRICE',
+          requiresConfirmation: true,
+          requiresClarification: false,
+          matchedItems: [],
+          priceUpdatePreview: {
+            productId: 2,
+            productName: 'Coca-Cola',
+            unit: 'piece',
+            currentPriceInPaise: 2000,
+            newPriceInPaise: 3500,
+            historicalPricesPreserved: true,
+          },
+          reason: 'Voice price update',
+        },
+      },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Editable transcript/i }));
+    fireEvent.change(screen.getByLabelText(/Editable transcript/i), {
+      target: { value: 'Coke ka price 35 rupaye kar do' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^Preview Order$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/New Price/i)).toHaveValue(35);
+    });
+
+    fireEvent.change(screen.getByLabelText(/New Price/i), { target: { value: '40' } });
+    fireEvent.click(screen.getByRole('button', { name: /Confirm Price Update/i }));
+
+    await waitFor(() => {
+      expect(updateProdSpy).toHaveBeenCalledWith(
+        2,
+        expect.objectContaining({
+          priceInPaise: 4000,
+          idempotencyKey: expect.any(String),
+        }),
+      );
+    });
+  });
 });

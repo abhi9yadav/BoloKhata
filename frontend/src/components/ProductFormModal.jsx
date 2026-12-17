@@ -23,6 +23,10 @@ export function ProductFormModal({ product, categories = [], onClose, onSubmit }
   const [lowStockThreshold, setLowStockThreshold] = useState(
     String(product?.lowStockThreshold ?? 5),
   );
+  const [unit, setUnit] = useState(product?.unit ?? 'piece');
+  const [unitsPerPack, setUnitsPerPack] = useState(
+    product?.unitsPerPack ? String(product.unitsPerPack) : '',
+  );
   const [adjustmentReason, setAdjustmentReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -74,6 +78,16 @@ export function ProductFormModal({ product, categories = [], onClose, onSubmit }
       }
     }
 
+    let parsedPackSize = null;
+    if (unitsPerPack.trim() !== '') {
+      parsedPackSize = parseIntegerField(unitsPerPack);
+      if (parsedPackSize === null || parsedPackSize <= 0) {
+        setError('Units per pack/crate must be a positive whole number.');
+        return;
+      }
+    }
+
+    const trimmedUnit = unit.trim() || 'piece';
     const payload = {
       name: trimmedName,
       category: trimmedCategory,
@@ -82,6 +96,8 @@ export function ProductFormModal({ product, categories = [], onClose, onSubmit }
       trackInventory,
       stockQuantity: parsedStock,
       lowStockThreshold: parsedThreshold,
+      ...(isEditing || trimmedUnit !== 'piece' ? { unit: trimmedUnit } : {}),
+      ...(isEditing || parsedPackSize !== null ? { unitsPerPack: parsedPackSize } : {}),
       ...(stockChanged && adjustmentReason.trim()
         ? { adjustmentReason: adjustmentReason.trim() }
         : {}),
@@ -319,6 +335,39 @@ export function ProductFormModal({ product, categories = [], onClose, onSubmit }
                   onChange={(e) => setLowStockThreshold(e.target.value)}
                   className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 focus:border-amber-600 focus:ring-1 focus:ring-amber-600 focus:outline-none"
                   required
+                />
+              </div>
+
+              <div>
+                <label htmlFor="product-unit" className="block text-sm font-medium text-stone-700">
+                  Unit Label
+                </label>
+                <input
+                  id="product-unit"
+                  type="text"
+                  value={unit}
+                  onChange={(e) => setUnit(e.target.value)}
+                  placeholder="piece, bottle, packet"
+                  className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 focus:border-amber-600 focus:ring-1 focus:ring-amber-600 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="product-units-per-pack"
+                  className="block text-sm font-medium text-stone-700"
+                >
+                  Units per Peti / Box
+                </label>
+                <input
+                  id="product-units-per-pack"
+                  type="number"
+                  min="1"
+                  step="1"
+                  value={unitsPerPack}
+                  onChange={(e) => setUnitsPerPack(e.target.value)}
+                  placeholder="Optional (e.g. 24)"
+                  className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 focus:border-amber-600 focus:ring-1 focus:ring-amber-600 focus:outline-none"
                 />
               </div>
 

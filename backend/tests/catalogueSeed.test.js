@@ -37,7 +37,9 @@ describe('Catalogue Seeding, Longest-Phrase Matching & Voice Command Suite', () 
     await prisma.fieldworkImportBatch.deleteMany();
     await prisma.paymentAllocation.deleteMany();
     await prisma.payment.deleteMany();
+    await prisma.priceHistory.deleteMany();
     await prisma.stockMovement.deleteMany();
+    await prisma.inventoryOperation.deleteMany();
     await prisma.orderItem.deleteMany();
     await prisma.order.deleteMany();
     await prisma.customer.deleteMany();

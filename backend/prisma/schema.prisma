@@ -24,10 +24,13 @@ model Product {
   stockQuantity     Int             @default(0)
   lowStockThreshold Int             @default(5)
   trackInventory    Boolean         @default(true)
+  unit              String          @default("piece")
+  unitsPerPack      Int?
   isActive          Boolean         @default(true)
   createdAt         DateTime        @default(now())
   updatedAt         DateTime        @updatedAt
   stockMovements    StockMovement[]
+  priceHistory      PriceHistory[]
   orderItems        OrderItem[]
 
   @@index([isActive, category])
@@ -110,19 +113,46 @@ model PaymentAllocation {
   @@index([orderId])
 }
 
+model InventoryOperation {
+  id             Int             @id @default(autoincrement())
+  operationType  String
+  idempotencyKey String          @unique
+  summary        String
+  createdAt      DateTime        @default(now())
+  movements      StockMovement[]
+}
+
+model PriceHistory {
+  id              Int      @id @default(autoincrement())
+  productId       Int
+  oldPriceInPaise Int
+  newPriceInPaise Int
+  reason          String
+  idempotencyKey  String?  @unique
+  timestamp       DateTime @default(now())
+  product         Product  @relation(fields: [productId], references: [id])
+
+  @@index([productId, timestamp])
+}
+
 model StockMovement {
-  id             Int      @id @default(autoincrement())
+  id             Int                 @id @default(autoincrement())
   productId      Int
   orderId        Int?
+  operationId    Int?
   quantityChange Int
+  previousStock  Int?
+  newStock       Int?
   movementType   String
   reason         String
-  timestamp      DateTime @default(now())
-  product        Product  @relation(fields: [productId], references: [id])
-  order          Order?   @relation(fields: [orderId], references: [id])
+  timestamp      DateTime            @default(now())
+  product        Product             @relation(fields: [productId], references: [id])
+  order          Order?              @relation(fields: [orderId], references: [id])
+  operation      InventoryOperation? @relation(fields: [operationId], references: [id])
 
   @@index([productId, timestamp])
   @@index([orderId])
+  @@index([operationId])
   @@index([timestamp])
 }
 

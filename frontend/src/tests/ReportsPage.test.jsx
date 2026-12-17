@@ -60,6 +60,7 @@ describe('ReportsPage', () => {
         totals: {
           totalSalesInPaise: 195700,
           totalOrders: 30,
+          totalQuantitySold: 97,
           liveOrdersCount: 0,
           historicalOrdersCount: 30,
         },

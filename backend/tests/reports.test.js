@@ -39,7 +39,9 @@ describe('Phase 7 Fieldwork CSV Import, Analytics & Evaluation', () => {
     await prisma.fieldworkImportBatch.deleteMany();
     await prisma.paymentAllocation.deleteMany();
     await prisma.payment.deleteMany();
+    await prisma.priceHistory.deleteMany();
     await prisma.stockMovement.deleteMany();
+    await prisma.inventoryOperation.deleteMany();
     await prisma.orderItem.deleteMany();
     await prisma.order.deleteMany();
     await prisma.customer.deleteMany();
@@ -59,6 +61,7 @@ describe('Phase 7 Fieldwork CSV Import, Analytics & Evaluation', () => {
     expect(summary.body.data.totals).toEqual({
       totalSalesInPaise: 0,
       totalOrders: 0,
+      totalQuantitySold: 0,
       liveOrdersCount: 0,
       historicalOrdersCount: 0,
     });
@@ -165,7 +168,9 @@ describe('Phase 7 Fieldwork CSV Import, Analytics & Evaluation', () => {
     const summary = await api('/api/reports/summary?source=historical');
     expect(summary.status).toBe(200);
     expect(summary.body.data.totals.historicalOrdersCount).toBe(30);
+    expect(summary.body.data.totals.totalQuantitySold).toBe(97);
     expect(summary.body.data.totals.totalSalesInPaise).toBe(195700); // exact sum of ORD-001..ORD-030
+    expect(summary.body.data.bestSellingProducts).toHaveLength(5);
     expect(summary.body.data.dailySales).toEqual([
       { date: '2026-12-17', salesInPaise: 195700, orderCount: 30 },
     ]);

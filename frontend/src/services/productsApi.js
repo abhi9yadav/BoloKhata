@@ -37,3 +37,18 @@ export async function fetchStockMovements(params = {}) {
   const response = await apiClient.get('/inventory/movements', { params });
   return response.data;
 }
+
+export async function fetchPriceHistory(params = {}) {
+  const response = await apiClient.get('/inventory/price-history', { params });
+  return response.data;
+}
+
+export async function bulkRestockProducts(payload) {
+  const response = await apiClient.post('/inventory/bulk-restock', payload);
+  return response.data;
+}
+
+export async function adjustProductStock(payload) {
+  const response = await apiClient.post('/inventory/adjust', payload);
+  return response.data;
+}

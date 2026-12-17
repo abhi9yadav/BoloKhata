@@ -1,13 +1,16 @@
+import { prisma } from '../../config/database.js';
 import { AppError } from '../../middleware/errorHandler.js';
 import {
   getCustomerBalance,
   listCustomers,
   listOutstandingCustomers,
 } from '../customers/customers.service.js';
+import { listLowStockProducts } from '../inventory/inventory.service.js';
 import { getOrderById, listOrders, previewOrder } from '../orders/orders.service.js';
 import { listProducts } from '../products/products.service.js';
 import { aiParsedCommandSchema } from './ai.schema.js';
-import { matchCommandItems } from './productMatcher.service.js';
+import { suggestMultilingualAliases } from './aliasSuggester.js';
+import { matchCommandItems, matchProductPhrase } from './productMatcher.service.js';
 
 async function resolveTargetCustomer({ customerId, customerName }) {
   const allCustomers = await listCustomers();
@@ -118,6 +121,114 @@ async function findTargetConfirmedOrder({ orderId, customerName }) {
     order: null,
     candidates: [],
   };
+}
+
+function formatRupeesText(paise) {
+  const rupees = Number(paise || 0) / 100;
+  return Number.isInteger(rupees) ? String(rupees) : rupees.toFixed(2);
+}
+
+function getIstTodayRange() {
+  const istOffsetMs = 5.5 * 60 * 60 * 1000;
+  const nowIst = new Date(Date.now() + istOffsetMs);
+  const year = nowIst.getUTCFullYear();
+  const month = nowIst.getUTCMonth();
+  const day = nowIst.getUTCDate();
+  const startUtc = new Date(Date.UTC(year, month, day, 0, 0, 0, 0) - istOffsetMs);
+  const endUtc = new Date(Date.UTC(year, month, day, 23, 59, 59, 999) - istOffsetMs);
+  return { startUtc, endUtc };
+}
+
+function inferCategoryForProduct(productName) {
+  const lower = String(productName || '').toLocaleLowerCase();
+  if (/lassi|coke|cola|pepsi|sprite|fanta|chai|tea|coffee|milk|doodh|water|pani|juice|fizz|sting|drink/.test(lower)) {
+    return 'Beverages';
+  }
+  if (/paratha|maggi|rice|chowmein|samosa|egg|anda|poha|bread|omelette/.test(lower)) {
+    return 'Fresh Food';
+  }
+  if (/chips|lays|kurkure|biscuit|namkeen|chocolate|wafer/.test(lower)) {
+    return 'Packaged Snacks';
+  }
+  return 'Other';
+}
+
+function buildRestockItems(matchedItems) {
+  return matchedItems.map((item) => {
+    if (item.status !== 'MATCHED' || !item.product) {
+      return {
+        rawProductName: item.rawProductName,
+        status: item.status,
+        product: null,
+        candidates: item.candidates || [],
+        unitType: item.unitType || 'UNIT',
+        packUnitLabel: item.packUnitLabel || null,
+        inputQuantity: item.quantity,
+        resolvedUnits: null,
+        previousStock: null,
+        incomingQuantity: null,
+        resultingStock: null,
+        missingPackSize: false,
+        nonTracked: false,
+      };
+    }
+
+    const { product } = item;
+    if (!product.trackInventory) {
+      return {
+        rawProductName: item.rawProductName,
+        status: item.status,
+        product,
+        candidates: [],
+        unitType: item.unitType || 'UNIT',
+        packUnitLabel: item.packUnitLabel || null,
+        inputQuantity: item.quantity,
+        resolvedUnits: null,
+        previousStock: product.stockQuantity,
+        incomingQuantity: null,
+        resultingStock: product.stockQuantity,
+        missingPackSize: false,
+        nonTracked: true,
+      };
+    }
+
+    const isPack = item.unitType === 'PACK';
+    const unitsPerPack = product.unitsPerPack;
+    if (isPack && (!unitsPerPack || unitsPerPack <= 0)) {
+      return {
+        rawProductName: item.rawProductName,
+        status: item.status,
+        product,
+        candidates: [],
+        unitType: 'PACK',
+        packUnitLabel: item.packUnitLabel || 'pack',
+        inputQuantity: item.quantity,
+        resolvedUnits: null,
+        previousStock: product.stockQuantity,
+        incomingQuantity: null,
+        resultingStock: null,
+        missingPackSize: true,
+        nonTracked: false,
+      };
+    }
+
+    const resolvedUnits = isPack ? item.quantity * unitsPerPack : item.quantity;
+    return {
+      rawProductName: item.rawProductName,
+      status: item.status,
+      product,
+      candidates: [],
+      unitType: isPack ? 'PACK' : 'UNIT',
+      packUnitLabel: isPack ? item.packUnitLabel || 'pack' : null,
+      inputQuantity: item.quantity,
+      resolvedUnits,
+      previousStock: product.stockQuantity,
+      incomingQuantity: resolvedUnits,
+      resultingStock: product.stockQuantity + resolvedUnits,
+      missingPackSize: false,
+      nonTracked: false,
+    };
+  });
 }
 
 function summarizeClarifications(matchedItems) {
@@ -315,37 +426,298 @@ export async function buildExecutionPreview(rawParsedCommand) {
       };
     }
 
-    case 'RESTOCK_PRODUCT': {
-      const invalidNonTracked = matchedItems.find(
-        (item) => item.status === 'MATCHED' && !item.product.trackInventory,
-      );
-      if (invalidNonTracked) {
+    case 'CREATE_PRODUCT': {
+      const productName = parsedCommand.productName || matchedItems[0]?.rawProductName || null;
+      const existingMatch = productName ? matchProductPhrase(productName, activeProducts) : null;
+      const isDuplicate =
+        existingMatch &&
+        existingMatch.status === 'MATCHED' &&
+        (existingMatch.matchType === 'EXACT_NAME' || existingMatch.matchType === 'EXACT_ALIAS');
+
+      if (isDuplicate) {
         return {
-          intent: 'RESTOCK_PRODUCT',
+          intent: 'CREATE_PRODUCT',
           requiresConfirmation: false,
           requiresClarification: true,
-          clarificationReason: `"${invalidNonTracked.product.name}" is a freshly prepared item and does not track finished stock.`,
+          clarificationReason: `"${existingMatch.product.name}" already exists in the catalogue. Restock or update price instead.`,
+          duplicateProduct: existingMatch.product,
+          draftProduct: null,
+          spokenResponseHi: `${existingMatch.product.name} पहले से लिस्ट में मौजूद है।`,
+        };
+      }
+
+      const missingFields = [];
+      if (!productName) missingFields.push('productName');
+      if (parsedCommand.priceInPaise === null || parsedCommand.priceInPaise === undefined) {
+        missingFields.push('priceInPaise');
+      }
+
+      const suggestedAliases = productName
+        ? suggestMultilingualAliases(productName, parsedCommand.suggestedAliases)
+        : [];
+      const trackInventory =
+        parsedCommand.trackInventory !== null && parsedCommand.trackInventory !== undefined
+          ? parsedCommand.trackInventory
+          : true;
+      const stockQuantity = parsedCommand.initialStock ?? 0;
+
+      const draftProduct = {
+        name: productName || '',
+        category: parsedCommand.category || inferCategoryForProduct(productName),
+        priceInPaise: parsedCommand.priceInPaise ?? null,
+        stockQuantity: trackInventory ? stockQuantity : 0,
+        lowStockThreshold: 5,
+        trackInventory,
+        unit: parsedCommand.unit || 'piece',
+        unitsPerPack: null,
+        aliases: suggestedAliases,
+      };
+
+      const needsInfo = missingFields.length > 0;
+      return {
+        intent: 'CREATE_PRODUCT',
+        requiresConfirmation: !needsInfo,
+        requiresClarification: needsInfo,
+        clarificationReason: needsInfo
+          ? `Missing required product details: ${missingFields
+              .map((f) => (f === 'priceInPaise' ? 'selling price' : 'product name'))
+              .join(', ')}. Please fill them before confirming.`
+          : null,
+        missingFields,
+        duplicateProduct: null,
+        draftProduct,
+        spokenResponseHi: needsInfo
+          ? 'नया प्रोडक्ट जोड़ने के लिए नाम और कीमत बताएं।'
+          : `नया प्रोडक्ट ${draftProduct.name}, ₹${formatRupeesText(draftProduct.priceInPaise)} की दर से ${draftProduct.stockQuantity} ${draftProduct.unit} जोड़ने के लिए कन्फर्म करें।`,
+      };
+    }
+
+    case 'RESTOCK_PRODUCT':
+    case 'RESTOCK_MULTIPLE_PRODUCTS': {
+      const restockItems = buildRestockItems(matchedItems);
+      const nonTrackedItem = restockItems.find((item) => item.nonTracked);
+      const missingPackItem = restockItems.find((item) => item.missingPackSize);
+      const unresolvedItem = restockItems.find((item) => item.status !== 'MATCHED');
+
+      let clarificationReason = null;
+      if (restockItems.length === 0) {
+        clarificationReason = 'Specify which packaged product and quantity to restock.';
+      } else if (nonTrackedItem) {
+        clarificationReason = `"${nonTrackedItem.product.name}" is freshly prepared and does not track finished stock.`;
+      } else if (missingPackItem) {
+        clarificationReason = `Pack size (units per ${missingPackItem.packUnitLabel || 'pack'}) is not set for "${missingPackItem.product.name}". Enter units per pack to continue.`;
+      } else if (unresolvedItem) {
+        clarificationReason = 'Resolve unknown or ambiguous product(s) before restocking.';
+      }
+
+      const ready = !clarificationReason && restockItems.length > 0;
+      return {
+        intent: parsedCommand.intent,
+        requiresConfirmation: ready,
+        requiresClarification: !ready,
+        clarificationReason,
+        matchedItems,
+        restockItems,
+        reason: parsedCommand.reason || 'Voice restock',
+        spokenResponseHi: ready
+          ? `${restockItems.map((i) => `${i.product.name} (+${i.incomingQuantity})`).join(', ')} स्टॉक बढ़ाने के लिए कन्फर्म करें।`
+          : clarificationReason,
+      };
+    }
+
+    case 'UPDATE_PRODUCT_PRICE': {
+      const targetItem = matchedItems[0] || null;
+      const newPriceInPaise = parsedCommand.priceInPaise;
+
+      if (!targetItem || targetItem.status !== 'MATCHED') {
+        return {
+          intent: 'UPDATE_PRODUCT_PRICE',
+          requiresConfirmation: false,
+          requiresClarification: true,
+          clarificationReason: targetItem
+            ? `Resolve product "${targetItem.rawProductName}" before updating price.`
+            : 'Specify which product price to update.',
           matchedItems,
-          reason: parsedCommand.reason || 'Voice restock',
+          priceUpdatePreview: null,
+        };
+      }
+
+      if (newPriceInPaise === null || newPriceInPaise === undefined || newPriceInPaise < 0) {
+        return {
+          intent: 'UPDATE_PRODUCT_PRICE',
+          requiresConfirmation: false,
+          requiresClarification: true,
+          clarificationReason: `Specify the new selling price in rupees for "${targetItem.product.name}".`,
+          matchedItems,
+          priceUpdatePreview: {
+            productId: targetItem.product.id,
+            productName: targetItem.product.name,
+            unit: targetItem.product.unit,
+            currentPriceInPaise: targetItem.product.priceInPaise,
+            newPriceInPaise: null,
+          },
         };
       }
 
       return {
-        intent: 'RESTOCK_PRODUCT',
-        requiresConfirmation: !requiresClarification && matchedItems.length > 0,
-        requiresClarification: requiresClarification || matchedItems.length === 0,
-        clarificationReason:
-          matchedItems.length === 0
-            ? 'Specify which packaged product and quantity to restock.'
-            : requiresClarification
-              ? 'Resolve ambiguous or unknown product before restocking.'
-              : null,
+        intent: 'UPDATE_PRODUCT_PRICE',
+        requiresConfirmation: true,
+        requiresClarification: false,
+        clarificationReason: null,
         matchedItems,
-        reason: parsedCommand.reason || 'Voice restock',
+        reason: parsedCommand.reason || 'Voice price update',
+        priceUpdatePreview: {
+          productId: targetItem.product.id,
+          productName: targetItem.product.name,
+          unit: targetItem.product.unit,
+          currentPriceInPaise: targetItem.product.priceInPaise,
+          newPriceInPaise,
+          historicalPricesPreserved: true,
+        },
+        spokenResponseHi: `${targetItem.product.name} की कीमत ₹${formatRupeesText(targetItem.product.priceInPaise)} से बदलकर ₹${formatRupeesText(newPriceInPaise)} करने के लिए कन्फर्म करें।`,
+      };
+    }
+
+    case 'ADJUST_STOCK': {
+      const targetItem = matchedItems[0] || null;
+      if (!targetItem || targetItem.status !== 'MATCHED') {
+        return {
+          intent: 'ADJUST_STOCK',
+          requiresConfirmation: false,
+          requiresClarification: true,
+          clarificationReason: targetItem
+            ? `Resolve product "${targetItem.rawProductName}" before adjusting stock.`
+            : 'Specify which product stock to adjust.',
+          matchedItems,
+          stockAdjustmentPreview: null,
+        };
+      }
+
+      const { product } = targetItem;
+      if (!product.trackInventory) {
+        return {
+          intent: 'ADJUST_STOCK',
+          requiresConfirmation: false,
+          requiresClarification: true,
+          clarificationReason: `"${product.name}" does not track finished inventory.`,
+          matchedItems,
+          stockAdjustmentPreview: null,
+        };
+      }
+
+      const targetQuantity = parsedCommand.initialStock ?? targetItem.quantity;
+      if (targetQuantity === null || targetQuantity === undefined || targetQuantity < 0) {
+        return {
+          intent: 'ADJUST_STOCK',
+          requiresConfirmation: false,
+          requiresClarification: true,
+          clarificationReason: `Specify the exact stock count for "${product.name}".`,
+          matchedItems,
+          stockAdjustmentPreview: null,
+        };
+      }
+
+      return {
+        intent: 'ADJUST_STOCK',
+        requiresConfirmation: true,
+        requiresClarification: false,
+        clarificationReason: null,
+        matchedItems,
+        reason: parsedCommand.reason || 'Voice stock adjustment',
+        stockAdjustmentPreview: {
+          productId: product.id,
+          productName: product.name,
+          mode: 'SET_ABSOLUTE',
+          unit: product.unit,
+          previousStock: product.stockQuantity,
+          newStock: targetQuantity,
+          delta: targetQuantity - product.stockQuantity,
+        },
+        spokenResponseHi: `${product.name} का स्टॉक ${product.stockQuantity} से बदलकर ${targetQuantity} ${product.unit} करने के लिए कन्फर्म करें।`,
+      };
+    }
+
+    case 'REMOVE_DAMAGED_STOCK': {
+      const targetItem = matchedItems[0] || null;
+      if (!targetItem || targetItem.status !== 'MATCHED') {
+        return {
+          intent: 'REMOVE_DAMAGED_STOCK',
+          requiresConfirmation: false,
+          requiresClarification: true,
+          clarificationReason: targetItem
+            ? `Resolve product "${targetItem.rawProductName}" before removing damaged stock.`
+            : 'Specify which damaged product and quantity to remove.',
+          matchedItems,
+          stockAdjustmentPreview: null,
+        };
+      }
+
+      const { product } = targetItem;
+      if (!product.trackInventory) {
+        return {
+          intent: 'REMOVE_DAMAGED_STOCK',
+          requiresConfirmation: false,
+          requiresClarification: true,
+          clarificationReason: `"${product.name}" does not track finished inventory.`,
+          matchedItems,
+          stockAdjustmentPreview: null,
+        };
+      }
+
+      const damagedQty = targetItem.quantity;
+      if (damagedQty > product.stockQuantity) {
+        return {
+          intent: 'REMOVE_DAMAGED_STOCK',
+          requiresConfirmation: false,
+          requiresClarification: true,
+          clarificationReason: `Cannot remove ${damagedQty} damaged units of "${product.name}": only ${product.stockQuantity} ${product.unit} currently in stock.`,
+          matchedItems,
+          stockAdjustmentPreview: {
+            productId: product.id,
+            productName: product.name,
+            mode: 'REMOVE_DAMAGED',
+            unit: product.unit,
+            previousStock: product.stockQuantity,
+            damagedQuantity: damagedQty,
+            newStock: null,
+          },
+        };
+      }
+
+      const newStock = product.stockQuantity - damagedQty;
+      return {
+        intent: 'REMOVE_DAMAGED_STOCK',
+        requiresConfirmation: true,
+        requiresClarification: false,
+        clarificationReason: null,
+        matchedItems,
+        reason: parsedCommand.reason || 'Damaged stock deduction',
+        stockAdjustmentPreview: {
+          productId: product.id,
+          productName: product.name,
+          mode: 'REMOVE_DAMAGED',
+          unit: product.unit,
+          previousStock: product.stockQuantity,
+          damagedQuantity: damagedQty,
+          newStock,
+        },
+        spokenResponseHi: `${product.name} के ${damagedQty} खराब ${product.unit} घटाने के लिए कन्फर्म करें (नया स्टॉक: ${newStock})।`,
       };
     }
 
     case 'CHECK_STOCK': {
+      const matchedOnly = matchedItems.filter((item) => item.status === 'MATCHED');
+      const spokenResponseHi =
+        matchedOnly.length > 0 && !requiresClarification
+          ? matchedOnly
+              .map((item) =>
+                item.product.trackInventory
+                  ? `${item.product.name} का स्टॉक ${item.product.stockQuantity} ${item.product.unit} बचा है।`
+                  : `${item.product.name} फ्रेश आइटम है (तुरंत बनता है)।`,
+              )
+              .join(' ')
+          : null;
+
       return {
         intent: 'CHECK_STOCK',
         requiresConfirmation: false,
@@ -354,6 +726,133 @@ export async function buildExecutionPreview(rawParsedCommand) {
           ? 'Some requested products were ambiguous or not found in the catalogue.'
           : null,
         matchedItems,
+        spokenResponseHi,
+      };
+    }
+
+    case 'CHECK_LOW_STOCK': {
+      const lowStockItems = await listLowStockProducts();
+      const spokenResponseHi =
+        lowStockItems.length === 0
+          ? 'अभी कोई भी सामान कम स्टॉक में नहीं है।'
+          : `${lowStockItems.length} आइटम कम स्टॉक में हैं: ${lowStockItems
+              .slice(0, 5)
+              .map((item) => `${item.name} (${item.stockQuantity})`)
+              .join(', ')}।`;
+
+      return {
+        intent: 'CHECK_LOW_STOCK',
+        requiresConfirmation: false,
+        requiresClarification: false,
+        clarificationReason: null,
+        lowStockItems,
+        spokenResponseHi,
+      };
+    }
+
+    case 'GET_DAILY_SALES': {
+      const { startUtc, endUtc } = getIstTodayRange();
+      const todayOrders = await prisma.order.findMany({
+        where: {
+          orderStatus: 'CONFIRMED',
+          createdAt: {
+            gte: startUtc,
+            lte: endUtc,
+          },
+        },
+        include: {
+          items: true,
+        },
+      });
+
+      const totalOrders = todayOrders.length;
+      const totalRevenueInPaise = todayOrders.reduce((sum, o) => sum + o.totalAmountInPaise, 0);
+      const itemMap = new Map();
+
+      for (const order of todayOrders) {
+        for (const orderItem of order.items) {
+          const prev = itemMap.get(orderItem.productId) || {
+            productId: orderItem.productId,
+            productName: orderItem.productNameSnapshot,
+            quantitySold: 0,
+            revenueInPaise: 0,
+          };
+          prev.quantitySold += orderItem.quantity;
+          prev.revenueInPaise += orderItem.subtotalInPaise;
+          itemMap.set(orderItem.productId, prev);
+        }
+      }
+
+      const topProducts = Array.from(itemMap.values())
+        .sort((a, b) => b.quantitySold - a.quantitySold || b.revenueInPaise - a.revenueInPaise)
+        .slice(0, 5);
+
+      const totalUnitsSold = Array.from(itemMap.values()).reduce(
+        (sum, entry) => sum + entry.quantitySold,
+        0,
+      );
+
+      const requestedItems = matchedItems.map((item) => {
+        if (item.status !== 'MATCHED' || !item.product) {
+          return {
+            rawProductName: item.rawProductName,
+            status: item.status,
+            product: null,
+            candidates: item.candidates || [],
+            quantitySold: 0,
+            revenueInPaise: 0,
+          };
+        }
+        const agg = itemMap.get(item.product.id);
+        return {
+          rawProductName: item.rawProductName,
+          status: 'MATCHED',
+          product: item.product,
+          candidates: [],
+          quantitySold: agg ? agg.quantitySold : 0,
+          revenueInPaise: agg ? agg.revenueInPaise : 0,
+        };
+      });
+
+      let spokenResponseHi;
+      if (requestedItems.length > 0 && requestedItems.every((r) => r.status === 'MATCHED')) {
+        spokenResponseHi = requestedItems
+          .map(
+            (r) =>
+              `आज ${r.product.name} के ${r.quantitySold} पीस बिके हैं (₹${formatRupeesText(r.revenueInPaise)})।`,
+          )
+          .join(' ');
+      } else if (parsedCommand.queryType === 'TOP_SELLING') {
+        spokenResponseHi =
+          topProducts.length > 0
+            ? `आज सबसे ज्यादा ${topProducts[0].productName} (${topProducts[0].quantitySold} पीस) बिका है।`
+            : 'आज अभी तक कोई कन्फर्म ऑर्डर दर्ज नहीं हुआ है।';
+      } else {
+        spokenResponseHi =
+          totalOrders > 0
+            ? `आज कुल ${totalOrders} ऑर्डर और ₹${formatRupeesText(totalRevenueInPaise)} की बिक्री हुई है।`
+            : 'आज अभी तक कोई कन्फर्म ऑर्डर दर्ज नहीं हुआ है।';
+      }
+
+      return {
+        intent: 'GET_DAILY_SALES',
+        requiresConfirmation: false,
+        requiresClarification:
+          matchedItems.length > 0 && requiresClarification,
+        clarificationReason:
+          matchedItems.length > 0 && requiresClarification
+            ? 'Requested product could not be uniquely matched in the catalogue.'
+            : null,
+        queryType: parsedCommand.queryType || 'DAILY_SUMMARY',
+        dailySalesSummary: {
+          totalOrders,
+          totalRevenueInPaise,
+          totalUnitsSold,
+          topProducts,
+          requestedItems,
+        },
+        matchedItems,
+        spokenResponseHi,
       };
     }
 

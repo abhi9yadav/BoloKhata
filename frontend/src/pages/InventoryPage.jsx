@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  CheckCircle2,
   Coffee,
   Edit3,
   Package,
@@ -12,7 +13,10 @@ import {
 import { ProductFormModal } from '../components/ProductFormModal';
 import { RestockModal } from '../components/RestockModal';
 import { StockMovementsPanel } from '../components/StockMovementsPanel';
+import { VoiceCommandPanel } from '../components/VoiceCommandPanel';
 import {
+  adjustProductStock,
+  bulkRestockProducts,
   createProduct,
   deleteProduct,
   fetchLowStockProducts,
@@ -25,9 +29,11 @@ import { formatPaiseToRupees } from '../utils/currency';
 
 export function InventoryPage({ lang = 'en' }) {
   const [products, setProducts] = useState([]);
+  const [allProducts, setAllProducts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [lowStockItems, setLowStockItems] = useState([]);
   const [movements, setMovements] = useState([]);
+  const [successMessage, setSuccessMessage] = useState('');
 
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('');
@@ -59,6 +65,9 @@ export function InventoryPage({ lang = 'en' }) {
       ]);
 
       setProducts(productsRes.data || []);
+      if (!hasFilters) {
+        setAllProducts(productsRes.data || []);
+      }
       setCategories(productsRes.meta?.categories || []);
       setLowStockItems(lowStockRes.data || []);
       setMovements(movementsRes.data || []);
@@ -71,7 +80,7 @@ export function InventoryPage({ lang = 'en' }) {
     } finally {
       setLoading(false);
     }
-  }, [search, selectedCategory, lowStockOnly]);
+  }, [hasFilters, search, selectedCategory, lowStockOnly]);
 
   useEffect(() => {
     loadInventoryData();
@@ -89,8 +98,44 @@ export function InventoryPage({ lang = 'en' }) {
   }
 
   async function handleRestockSubmit(id, payload) {
-    await restockProduct(id, payload);
+    const res = await restockProduct(id, payload);
     setRestockingProduct(null);
+    setSuccessMessage(
+      `${res.data.product.name} का स्टॉक अपडेट हो गया (${res.data.product.stockQuantity} ${res.data.product.unit || 'piece'})।`,
+    );
+    await loadInventoryData();
+  }
+
+  async function handleVoiceCreateProduct(payload) {
+    const res = await createProduct(payload);
+    setSuccessMessage(
+      `नया प्रोडक्ट "${res.data.name}" (${formatPaiseToRupees(res.data.priceInPaise)}) जोड़ दिया गया।`,
+    );
+    await loadInventoryData();
+  }
+
+  async function handleVoiceUpdateProduct(id, payload) {
+    const res = await updateProduct(id, payload);
+    setSuccessMessage(
+      `${res.data.name} अपडेट हो गया (${formatPaiseToRupees(res.data.priceInPaise)})।`,
+    );
+    await loadInventoryData();
+  }
+
+  async function handleVoiceBulkRestock(payload) {
+    const res = await bulkRestockProducts(payload);
+    const updatedNames = (res.data?.items || [])
+      .map((item) => `${item.product.name} (+${item.addedQuantity} → ${item.product.stockQuantity})`)
+      .join(', ');
+    setSuccessMessage(`स्टॉक अपडेट हो गया: ${updatedNames}`);
+    await loadInventoryData();
+  }
+
+  async function handleVoiceAdjustStock(payload) {
+    const res = await adjustProductStock(payload);
+    setSuccessMessage(
+      `${res.data.product.name} का स्टॉक अपडेट हो गया (${res.data.product.stockQuantity} ${res.data.product.unit || 'piece'})।`,
+    );
     await loadInventoryData();
   }
 
@@ -144,6 +189,27 @@ export function InventoryPage({ lang = 'en' }) {
           </button>
         </div>
       </div>
+
+      {successMessage && (
+        <div
+          role="status"
+          className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900"
+        >
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
+          <span>{successMessage}</span>
+        </div>
+      )}
+
+      <VoiceCommandPanel
+        lang={lang}
+        context="inventory"
+        products={allProducts}
+        onConfirmCreateProduct={handleVoiceCreateProduct}
+        onConfirmUpdateProduct={handleVoiceUpdateProduct}
+        onConfirmRestock={handleRestockSubmit}
+        onConfirmBulkRestock={handleVoiceBulkRestock}
+        onConfirmAdjustStock={handleVoiceAdjustStock}
+      />
 
       {lowStockItems.length > 0 && (
         <div

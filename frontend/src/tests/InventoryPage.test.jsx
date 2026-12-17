@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { InventoryPage } from '../pages/InventoryPage';
+import * as aiApi from '../services/aiApi';
 import * as productsApi from '../services/productsApi';
 
 const SAMPLE_PRODUCTS = [
@@ -162,6 +163,77 @@ describe('InventoryPage', () => {
         1,
         expect.objectContaining({
           aliases: ['Coke', 'कोक', 'Thanda'],
+        }),
+      );
+    });
+  });
+
+  it('executes voice damaged-stock adjustment from the Inventory page after confirmation', async () => {
+    vi.spyOn(productsApi, 'fetchProducts').mockResolvedValue({
+      success: true,
+      data: SAMPLE_PRODUCTS,
+      meta: { total: 2, categories: ['Beverages', 'Meals'] },
+    });
+    vi.spyOn(productsApi, 'fetchLowStockProducts').mockResolvedValue({
+      success: true,
+      data: [SAMPLE_PRODUCTS[0]],
+      meta: { total: 1 },
+    });
+    vi.spyOn(aiApi, 'executeCommandPreview').mockResolvedValue({
+      success: true,
+      meta: { parserMode: 'offline_fallback' },
+      data: {
+        parsedCommand: {
+          intent: 'REMOVE_DAMAGED_STOCK',
+          items: [{ productName: 'Coca-Cola', quantity: 2 }],
+        },
+        preview: {
+          intent: 'REMOVE_DAMAGED_STOCK',
+          requiresConfirmation: true,
+          requiresClarification: false,
+          matchedItems: [],
+          stockAdjustmentPreview: {
+            productId: 1,
+            productName: 'Coca-Cola',
+            mode: 'REMOVE_DAMAGED',
+            unit: 'bottle',
+            previousStock: 3,
+            damagedQuantity: 2,
+            newStock: 1,
+          },
+          reason: 'Damaged bottles',
+        },
+      },
+    });
+    const adjustSpy = vi.spyOn(productsApi, 'adjustProductStock').mockResolvedValue({
+      success: true,
+      data: { product: { ...SAMPLE_PRODUCTS[0], stockQuantity: 1 } },
+    });
+
+    render(<InventoryPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Coca-Cola')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Editable transcript/i }));
+    fireEvent.change(screen.getByLabelText(/Editable transcript/i), {
+      target: { value: '2 coke kharab ho gayi' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^Preview Order$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Confirm Damaged Stock Removal/i })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Confirm Damaged Stock Removal/i }));
+    await waitFor(() => {
+      expect(adjustSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          productId: 1,
+          mode: 'REMOVE_DAMAGED',
+          quantity: 2,
+          idempotencyKey: expect.any(String),
         }),
       );
     });
