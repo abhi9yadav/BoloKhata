@@ -7,6 +7,8 @@ export const MOVEMENT_TYPES = Object.freeze({
   RESTOCK: 'RESTOCK',
   SALE: 'SALE',
   ADJUSTMENT: 'ADJUSTMENT',
+  ORDER_EDIT: 'ORDER_EDIT',
+  ORDER_CANCEL: 'ORDER_CANCEL',
 });
 
 async function assertNoDuplicateActiveName(tx, name, excludeId = null) {

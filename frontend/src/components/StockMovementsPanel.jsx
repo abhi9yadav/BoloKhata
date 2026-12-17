@@ -5,6 +5,8 @@ const MOVEMENT_BADGES = {
   RESTOCK: 'bg-emerald-100 text-emerald-800',
   ADJUSTMENT: 'bg-amber-100 text-amber-800',
   SALE: 'bg-stone-200 text-stone-800',
+  ORDER_EDIT: 'bg-indigo-100 text-indigo-800',
+  ORDER_CANCEL: 'bg-rose-100 text-rose-800',
 };
 
 export function StockMovementsPanel({ movements }) {

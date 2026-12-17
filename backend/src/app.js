@@ -4,6 +4,7 @@ import { env } from './config/env.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import healthRoutes from './modules/health/health.routes.js';
 import inventoryRoutes from './modules/inventory/inventory.routes.js';
+import ordersRoutes from './modules/orders/orders.routes.js';
 import productsRoutes from './modules/products/products.routes.js';
 
 export function createApp() {
@@ -13,7 +14,7 @@ export function createApp() {
     cors({
       origin: env.corsOrigins.length === 1 ? env.corsOrigins[0] : env.corsOrigins,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Authorization'],
+      allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key'],
     }),
   );
 
@@ -23,6 +24,7 @@ export function createApp() {
   app.use('/api/health', healthRoutes);
   app.use('/api/products', productsRoutes);
   app.use('/api/inventory', inventoryRoutes);
+  app.use('/api/orders', ordersRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

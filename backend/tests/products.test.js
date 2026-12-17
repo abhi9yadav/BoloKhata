@@ -29,6 +29,9 @@ describe('Phase 2 Products & Inventory API', () => {
 
   beforeEach(async () => {
     await prisma.stockMovement.deleteMany();
+    await prisma.orderItem.deleteMany();
+    await prisma.order.deleteMany();
+    await prisma.customer.deleteMany();
     await prisma.product.deleteMany();
   });
 

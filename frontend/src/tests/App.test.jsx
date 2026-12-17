@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../App';
 import * as healthApi from '../services/healthApi';
+import * as ordersApi from '../services/ordersApi';
 import * as productsApi from '../services/productsApi';
 
 describe('BoloKhata App Navigation & System Health', () => {
@@ -18,6 +19,11 @@ describe('BoloKhata App Navigation & System Health', () => {
       meta: { total: 0 },
     });
     vi.spyOn(productsApi, 'fetchStockMovements').mockResolvedValue({
+      success: true,
+      data: [],
+      meta: { total: 0 },
+    });
+    vi.spyOn(ordersApi, 'fetchOrders').mockResolvedValue({
       success: true,
       data: [],
       meta: { total: 0 },

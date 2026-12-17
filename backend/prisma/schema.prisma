@@ -28,20 +28,67 @@ model Product {
   createdAt         DateTime        @default(now())
   updatedAt         DateTime        @updatedAt
   stockMovements    StockMovement[]
+  orderItems        OrderItem[]
 
   @@index([isActive, category])
   @@index([isActive, trackInventory])
 }
 
+model Customer {
+  id             Int      @id @default(autoincrement())
+  name           String
+  normalizedName String   @unique
+  phone          String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  orders         Order[]
+}
+
+model Order {
+  id                  Int             @id @default(autoincrement())
+  customerId          Int?
+  customerDisplayName String
+  totalAmountInPaise  Int
+  paymentStatus       String          @default("UNPAID")
+  orderStatus         String          @default("CONFIRMED")
+  idempotencyKey      String          @unique
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+  customer            Customer?       @relation(fields: [customerId], references: [id])
+  items               OrderItem[]
+  stockMovements      StockMovement[]
+
+  @@index([orderStatus, createdAt])
+  @@index([paymentStatus, createdAt])
+}
+
+model OrderItem {
+  id                  Int     @id @default(autoincrement())
+  orderId             Int
+  productId           Int
+  productNameSnapshot String
+  quantity            Int
+  unitPriceInPaise    Int
+  subtotalInPaise     Int
+  order               Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product             Product @relation(fields: [productId], references: [id])
+
+  @@unique([orderId, productId])
+  @@index([productId])
+}
+
 model StockMovement {
   id             Int      @id @default(autoincrement())
   productId      Int
+  orderId        Int?
   quantityChange Int
   movementType   String
   reason         String
   timestamp      DateTime @default(now())
   product        Product  @relation(fields: [productId], references: [id])
+  order          Order?   @relation(fields: [orderId], references: [id])
 
   @@index([productId, timestamp])
+  @@index([orderId])
   @@index([timestamp])
 }

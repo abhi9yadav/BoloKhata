@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Activity, Mic, Package } from 'lucide-react';
+import { Activity, Mic, Package, ShoppingCart } from 'lucide-react';
 import { SystemStatusCard } from './components/SystemStatusCard';
 import { InventoryPage } from './pages/InventoryPage';
+import { OrdersPage } from './pages/OrdersPage';
 import { fetchHealthStatus } from './services/healthApi';
 
 export function App() {
-  const [activeTab, setActiveTab] = useState('inventory');
+  const [activeTab, setActiveTab] = useState('orders');
   const [health, setHealth] = useState(null);
   const [healthLoading, setHealthLoading] = useState(true);
   const [healthError, setHealthError] = useState('');
@@ -35,7 +36,7 @@ export function App() {
   const backendHealthy = Boolean(health?.success && health?.data?.status === 'ok');
 
   return (
-    <main className="mx-auto min-h-screen max-w-5xl px-4 py-8 sm:px-6">
+    <main className="mx-auto min-h-screen max-w-6xl px-4 py-8 sm:px-6">
       <header className="mb-8 flex flex-wrap items-center justify-between gap-4 border-b border-stone-200 pb-5">
         <div className="flex items-center gap-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-600 text-white shadow-sm">
@@ -49,7 +50,20 @@ export function App() {
           </div>
         </div>
 
-        <nav aria-label="Primary navigation" className="flex items-center gap-2">
+        <nav aria-label="Primary navigation" className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab('orders')}
+            className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition ${
+              activeTab === 'orders'
+                ? 'bg-stone-900 text-white'
+                : 'border border-stone-300 bg-white text-stone-700 hover:bg-stone-50'
+            }`}
+          >
+            <ShoppingCart className="h-4 w-4" />
+            Orders &amp; Billing
+          </button>
+
           <button
             type="button"
             onClick={() => setActiveTab('inventory')}
@@ -84,7 +98,9 @@ export function App() {
         </nav>
       </header>
 
-      {activeTab === 'inventory' ? (
+      {activeTab === 'orders' ? (
+        <OrdersPage />
+      ) : activeTab === 'inventory' ? (
         <InventoryPage />
       ) : (
         <SystemStatusCard
