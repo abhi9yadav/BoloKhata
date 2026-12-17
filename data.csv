@@ -1,0 +1,79 @@
+﻿order_id,timestamp,customer_alias,item_name,quantity,unit_price_inr,order_total_inr
+ORD-001,2026-12-17 13:00:00 IST,karan,Aloo Paratha,2,30,80
+ORD-001,2026-12-17 13:00:00 IST,karan,Chai,1,10,
+ORD-001,2026-12-17 13:00:00 IST,karan,Kurkure,1,10,
+ORD-002,2026-12-17 13:01:00 IST,rohit,Kurkure,1,10,65
+ORD-002,2026-12-17 13:01:00 IST,rohit,Milk,1,25,
+ORD-002,2026-12-17 13:01:00 IST,rohit,Lays Blue,1,20,
+ORD-002,2026-12-17 13:01:00 IST,rohit,Chai,1,10,
+ORD-003,2026-12-17 13:01:00 IST,sanjeev,Simple Maggi,1,35,77
+ORD-003,2026-12-17 13:01:00 IST,sanjeev,Lays Blue,1,20,
+ORD-003,2026-12-17 13:01:00 IST,sanjeev,Chai,1,10,
+ORD-003,2026-12-17 13:01:00 IST,sanjeev,Samosa,1,12,
+ORD-004,2026-12-17 13:03:00 IST,sivanshsu,Samosa,2,12,54
+ORD-004,2026-12-17 13:03:00 IST,sivanshsu,Chai,2,10,
+ORD-004,2026-12-17 13:03:00 IST,sivanshsu,Kurkure,1,10,
+ORD-005,2026-12-17 13:03:00 IST,anuj,Aloo Paratha,1,30,65
+ORD-005,2026-12-17 13:03:00 IST,anuj,Chai,1,10,
+ORD-005,2026-12-17 13:03:00 IST,anuj,Ice Cream,1,25,
+ORD-006,2026-12-17 13:05:00 IST,anup,Lays Blue,1,20,45
+ORD-006,2026-12-17 13:05:00 IST,anup,Ice Cream,1,25,
+ORD-007,2026-12-17 13:08:00 IST,mohan,Egg Maggi,1,50,70
+ORD-007,2026-12-17 13:08:00 IST,mohan,Chai,1,10,
+ORD-007,2026-12-17 13:08:00 IST,mohan,Kurkure,1,10,
+ORD-008,2026-12-17 13:08:00 IST,rajesh,Pyaz Paratha,2,35,127
+ORD-008,2026-12-17 13:08:00 IST,rajesh,Chai,2,10,
+ORD-008,2026-12-17 13:08:00 IST,rajesh,Samosa,1,12,
+ORD-008,2026-12-17 13:08:00 IST,rajesh,Milk,1,25,
+ORD-009,2026-12-17 13:09:00 IST,manohar,Chola Samosa,1,25,45
+ORD-009,2026-12-17 13:09:00 IST,manohar,Chai,1,10,
+ORD-009,2026-12-17 13:09:00 IST,manohar,Kurkure,1,10,
+ORD-010,2026-12-17 13:09:00 IST,rohit,Fried Rice,1,60,115
+ORD-010,2026-12-17 13:09:00 IST,rohit,Ice Cream,1,25,
+ORD-010,2026-12-17 13:09:00 IST,rohit,Chai,1,10,
+ORD-010,2026-12-17 13:09:00 IST,rohit,Lays Yellow,1,20,
+ORD-011,2026-12-17 13:12:00 IST,anuj,Aloo Paratha,2,30,90
+ORD-011,2026-12-17 13:12:00 IST,anuj,Chai,2,10,
+ORD-011,2026-12-17 13:12:00 IST,anuj,Kurkure,1,10,
+ORD-012,2026-12-17 13:13:00 IST,sameer,Lays Yellow,1,20,45
+ORD-012,2026-12-17 13:13:00 IST,sameer,Milk,1,25,
+ORD-013,2026-12-17 13:16:00 IST,adarsh,Uncle Chips,1,20,55
+ORD-013,2026-12-17 13:16:00 IST,adarsh,Chai,1,10,
+ORD-013,2026-12-17 13:16:00 IST,adarsh,Ice Cream,1,25,
+ORD-014,2026-12-17 13:16:00 IST,saurya,Milk,1,25,25
+ORD-015,2026-12-17 13:16:00 IST,karan,Chowmein,1,50,62
+ORD-015,2026-12-17 13:16:00 IST,karan,Samosa,1,12,
+ORD-016,2026-12-17 13:18:00 IST,pawnesh,Samosa,2,12,64
+ORD-016,2026-12-17 13:18:00 IST,pawnesh,Chai,2,10,
+ORD-016,2026-12-17 13:18:00 IST,pawnesh,Lays Blue,1,20,
+ORD-017,2026-12-17 13:18:00 IST,sudhir,Aloo Paratha,1,30,55
+ORD-017,2026-12-17 13:18:00 IST,sudhir,Milk,1,25,
+ORD-018,2026-12-17 13:20:00 IST,korat meet,Simple Maggi,2,35,102
+ORD-018,2026-12-17 13:20:00 IST,korat meet,Kurkure,1,10,
+ORD-018,2026-12-17 13:20:00 IST,korat meet,Chai,1,10,
+ORD-018,2026-12-17 13:20:00 IST,korat meet,Samosa,1,12,
+ORD-019,2026-12-17 13:40:00 IST,samulya raddy,Bread Omelette,1,40,50
+ORD-019,2026-12-17 13:40:00 IST,samulya raddy,Chai,1,10,
+ORD-020,2026-12-17 13:42:00 IST,adiyaraj,Egg Maggi,1,50,75
+ORD-020,2026-12-17 13:42:00 IST,adiyaraj,Ice Cream,1,25,
+ORD-021,2026-12-17 13:46:00 IST,raj,Chai,2,10,20
+ORD-022,2026-12-17 13:46:00 IST,harsh,Pyaz Paratha,1,35,55
+ORD-022,2026-12-17 13:46:00 IST,harsh,Chai,1,10,
+ORD-022,2026-12-17 13:46:00 IST,harsh,Kurkure,1,10,
+ORD-023,2026-12-17 13:47:00 IST,anuj,Kurkure,2,10,40
+ORD-023,2026-12-17 13:47:00 IST,anuj,Lays Yellow,1,20,
+ORD-024,2026-12-17 13:47:00 IST,ravindra,Aloo Paratha,2,30,115
+ORD-024,2026-12-17 13:47:00 IST,ravindra,Chai,2,10,
+ORD-024,2026-12-17 13:47:00 IST,ravindra,Kurkure,1,10,
+ORD-024,2026-12-17 13:47:00 IST,ravindra,Milk,1,25,
+ORD-025,2026-12-17 13:57:00 IST,sameer,Chola Samosa,2,25,60
+ORD-025,2026-12-17 13:57:00 IST,sameer,Chai,1,10,
+ORD-026,2026-12-17 13:57:00 IST,aditya,Fried Rice,1,60,70
+ORD-026,2026-12-17 13:57:00 IST,aditya,Kurkure,1,10,
+ORD-027,2026-12-17 13:57:00 IST,rajesh,Chowmein,2,50,120
+ORD-027,2026-12-17 13:57:00 IST,rajesh,Chai,2,10,
+ORD-028,2026-12-17 13:59:00 IST,sarthak,Ice Cream,1,25,25
+ORD-029,2026-12-17 13:59:00 IST,ronny,Samosa,3,12,46
+ORD-029,2026-12-17 13:59:00 IST,ronny,Chai,1,10,
+ORD-030,2026-12-17 13:59:00 IST,mohit,Aloo Paratha,1,30,40
+ORD-030,2026-12-17 13:59:00 IST,mohit,Chai,1,10,
