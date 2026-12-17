@@ -12,6 +12,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { OrderEditModal } from '../components/OrderEditModal';
+import { VoiceCommandPanel } from '../components/VoiceCommandPanel';
 import {
   cancelOrder,
   createOrder,
@@ -19,7 +20,7 @@ import {
   previewOrder,
   updateOrder,
 } from '../services/ordersApi';
-import { fetchProducts } from '../services/productsApi';
+import { fetchProducts, restockProduct } from '../services/productsApi';
 import { formatPaiseToRupees } from '../utils/currency';
 
 function generateIdempotencyKey() {
@@ -246,8 +247,59 @@ export function OrdersPage() {
     }
   }
 
+  function handleLoadVoiceDraft({ customerName: nextName, paymentStatus: nextPayment, items }) {
+    setCustomerName(nextName || '');
+    setPaymentStatus(nextPayment || 'UNPAID');
+    setDraftItems(items || []);
+    resetIdempotencyKey();
+    setSuccessMessage('Loaded voice command items into the order builder. Review and confirm below.');
+  }
+
+  async function handleVoiceCreateOrder({ customerName: nextName, paymentStatus: nextPayment, items }) {
+    const result = await createOrder({
+      customerName: nextName,
+      paymentStatus: nextPayment || 'UNPAID',
+      idempotencyKey: generateIdempotencyKey(),
+      items,
+    });
+    const createdOrder = result.data;
+    setSuccessMessage(
+      `Voice order #${createdOrder.id} confirmed for ${createdOrder.customerDisplayName} (${formatPaiseToRupees(createdOrder.totalAmountInPaise)}).`,
+    );
+    await loadData();
+  }
+
+  async function handleVoiceModifyOrder(orderId, payload) {
+    const result = await updateOrder(orderId, payload);
+    setSuccessMessage(`Order #${result.data.id} updated.`);
+    await loadData();
+  }
+
+  async function handleVoiceCancelOrder(orderId) {
+    const result = await cancelOrder(orderId);
+    setSuccessMessage(`Order #${result.data.id} cancelled and stock restored.`);
+    await loadData();
+  }
+
+  async function handleVoiceRestock(productId, payload) {
+    const result = await restockProduct(productId, payload);
+    setSuccessMessage(
+      `Restocked ${result.data.product.name} (${result.data.product.stockQuantity} units in stock).`,
+    );
+    await loadData();
+  }
+
   return (
     <div className="space-y-8">
+      <VoiceCommandPanel
+        products={products}
+        onLoadDraftOrder={handleLoadVoiceDraft}
+        onConfirmCreateOrder={handleVoiceCreateOrder}
+        onConfirmModifyOrder={handleVoiceModifyOrder}
+        onConfirmCancelOrder={handleVoiceCancelOrder}
+        onConfirmRestock={handleVoiceRestock}
+      />
+
       {pageError && (
         <div
           role="alert"

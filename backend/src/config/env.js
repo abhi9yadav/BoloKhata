@@ -24,6 +24,9 @@ const envSchema = z.object({
   GROQ_API_KEY: z.string().default(''),
   GROQ_LLM_MODEL: z.string().trim().min(1).default('openai/gpt-oss-20b'),
   GROQ_STT_MODEL: z.string().trim().min(1).default('whisper-large-v3-turbo'),
+  GROQ_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60000).default(15000),
+  MAX_AUDIO_FILE_BYTES: z.coerce.number().int().min(1024).max(25 * 1024 * 1024).default(10 * 1024 * 1024),
+  MAX_AUDIO_DURATION_SECONDS: z.coerce.number().int().min(1).max(300).default(60),
 });
 
 const parsed = envSchema.safeParse(process.env);

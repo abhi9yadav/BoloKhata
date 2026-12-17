@@ -40,6 +40,19 @@ export function errorHandler(err, _req, res, _next) {
     });
   }
 
+  if (err?.name === 'MulterError') {
+    const isTooLarge = err.code === 'LIMIT_FILE_SIZE';
+    return res.status(isTooLarge ? 413 : 400).json({
+      success: false,
+      error: {
+        code: isTooLarge ? 'AUDIO_TOO_LARGE' : 'AUDIO_UPLOAD_ERROR',
+        message: isTooLarge
+          ? 'Audio file exceeds the maximum allowed size'
+          : err.message || 'Invalid audio upload',
+      },
+    });
+  }
+
   if (err instanceof AppError) {
     return res.status(err.statusCode).json({
       success: false,
