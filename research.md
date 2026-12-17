@@ -2,8 +2,8 @@
 
 **Author:** Abhinav Yadav  
 **Research date:** 17 December 2026  
-**Location:** [Exact canteen name and location]  
-**Target person:** [Actual name of the canteen operator] — responsible for recording customer orders.
+**Location:** MNNIT   
+**Target person:** TEERATH CANTEEN — responsible for recording customer orders.
 
 ## 1. Problem statement 
 
