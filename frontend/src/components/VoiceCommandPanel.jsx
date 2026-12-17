@@ -52,6 +52,7 @@ export function VoiceCommandPanel({
   onConfirmModifyOrder,
   onConfirmCancelOrder,
   onConfirmRestock,
+  onConfirmRecordPayment,
 }) {
   const t = UI_LABELS[lang]?.voice || UI_LABELS.en.voice;
 
@@ -317,6 +318,13 @@ export function VoiceCommandPanel({
             });
           }
         }
+      } else if (preview.intent === 'RECORD_PAYMENT' && preview.customer) {
+        await onConfirmRecordPayment(preview.customer.id, {
+          amountInPaise: preview.amountInPaise,
+          paymentMethod: preview.paymentMethod || 'CASH',
+          idempotencyKey: idempotencyKeyRef.current,
+          notes: 'Recorded via voice command',
+        });
       }
 
       setTranscript('');
@@ -794,6 +802,127 @@ export function VoiceCommandPanel({
                 <CheckCircle2 className="h-5 w-5" />
                 Confirm Restock
               </button>
+            </div>
+          )}
+
+          {Array.isArray(preview.customerCandidates) && preview.customerCandidates.length > 0 && (
+            <div className="mt-3 space-y-2 border-t border-stone-100 pt-3">
+              <label
+                htmlFor="voice-customer-disambiguate"
+                className="block text-xs font-semibold text-stone-700"
+              >
+                Select matching customer
+              </label>
+              <select
+                id="voice-customer-disambiguate"
+                defaultValue=""
+                onChange={(e) => {
+                  const chosenId = Number(e.target.value);
+                  if (!chosenId || !parsedCommand) return;
+                  handleUpdateParsedCommand({
+                    ...parsedCommand,
+                    customerId: chosenId,
+                  });
+                }}
+                className="min-h-10 w-full rounded-xl border border-amber-400 bg-white px-3 py-2 text-sm text-stone-900"
+              >
+                <option value="" disabled>
+                  Choose customer...
+                </option>
+                {preview.customerCandidates.map((cand) => (
+                  <option key={cand.id} value={cand.id}>
+                    {cand.name} (#{cand.id}
+                    {cand.identifier ? ` • ${cand.identifier}` : ''}
+                    {cand.phone ? ` • ${cand.phone}` : ''}) — Due{' '}
+                    {formatPaiseToRupees(cand.outstandingBalanceInPaise)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {preview.intent === 'RECORD_PAYMENT' &&
+            preview.requiresConfirmation &&
+            preview.customer && (
+              <div className="mt-4 space-y-3 border-t border-stone-200 pt-4">
+                <div className="space-y-1.5 rounded-xl bg-stone-50 p-3.5 text-sm">
+                  <div className="flex justify-between">
+                    <span className="text-stone-600">Customer</span>
+                    <span className="font-semibold text-stone-900">
+                      {preview.customer.name} (#{preview.customer.id})
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-stone-600">Payment ({preview.paymentMethod})</span>
+                    <span className="font-bold text-emerald-700">
+                      {formatPaiseToRupees(preview.amountInPaise)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-stone-600">Balance After Payment</span>
+                    <span className="font-semibold text-stone-900">
+                      {formatPaiseToRupees(preview.projectedBalanceInPaise)}
+                    </span>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={executing}
+                  onClick={handleConfirmExecution}
+                  className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-3 text-base font-semibold text-white hover:bg-emerald-800 disabled:opacity-60"
+                >
+                  <CheckCircle2 className="h-5 w-5" />
+                  Confirm Payment
+                </button>
+              </div>
+            )}
+
+          {preview.intent === 'CHECK_CUSTOMER_BALANCE' && preview.balance && (
+            <div className="mt-4 rounded-xl bg-stone-50 p-4 text-sm">
+              <div className="flex items-center justify-between">
+                <span className="font-medium text-stone-700">
+                  {preview.customer?.name} — Outstanding Balance
+                </span>
+                <span className="text-xl font-bold text-amber-700">
+                  {formatPaiseToRupees(preview.balance.outstandingBalanceInPaise)}
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-stone-500">
+                Unpaid orders: {preview.balance.unpaidOrderCount} • Total Credit:{' '}
+                {formatPaiseToRupees(preview.balance.totalCreditInPaise)} • Paid:{' '}
+                {formatPaiseToRupees(preview.balance.totalPaidInPaise)}
+              </p>
+            </div>
+          )}
+
+          {preview.intent === 'LIST_OUTSTANDING_CUSTOMERS' && preview.outstanding && (
+            <div className="mt-4 space-y-2 border-t border-stone-100 pt-3 text-sm">
+              <div className="flex items-center justify-between font-semibold">
+                <span className="text-stone-700">
+                  Total Outstanding ({preview.outstanding.customerCount} customers)
+                </span>
+                <span className="text-amber-700">
+                  {formatPaiseToRupees(preview.outstanding.totalOutstandingInPaise)}
+                </span>
+              </div>
+              {preview.outstanding.customers.length === 0 ? (
+                <p className="text-xs text-stone-500">No customers have outstanding dues.</p>
+              ) : (
+                <ul className="divide-y divide-stone-100">
+                  {preview.outstanding.customers.map((cust) => (
+                    <li key={cust.id} className="flex items-center justify-between py-1.5">
+                      <span className="text-stone-800">
+                        {cust.name}
+                        {cust.identifier ? ` (${cust.identifier})` : ''}
+                      </span>
+                      <span className="font-semibold text-amber-800">
+                        {formatPaiseToRupees(cust.outstandingBalanceInPaise)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           )}
         </div>

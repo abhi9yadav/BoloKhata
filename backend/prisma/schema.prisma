@@ -125,3 +125,44 @@ model StockMovement {
   @@index([orderId])
   @@index([timestamp])
 }
+
+model FieldworkImportBatch {
+  id                Int               @id @default(autoincrement())
+  sourceName        String
+  fileHash          String            @unique
+  totalRows         Int
+  validRows         Int
+  invalidRows       Int
+  importedOrders    Int
+  skippedDuplicates Int               @default(0)
+  importedAt        DateTime          @default(now())
+  orders            HistoricalOrder[]
+}
+
+model HistoricalOrder {
+  id                   Int                   @id @default(autoincrement())
+  batchId              Int
+  externalOrderId      String                @unique
+  orderTimestamp       DateTime
+  customerAlias        String
+  computedTotalInPaise Int
+  reportedTotalInPaise Int?
+  batch                FieldworkImportBatch  @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  items                HistoricalOrderItem[]
+
+  @@index([orderTimestamp])
+  @@index([batchId])
+}
+
+model HistoricalOrderItem {
+  id                Int             @id @default(autoincrement())
+  historicalOrderId Int
+  rowNumber         Int
+  itemName          String
+  quantity          Int
+  unitPriceInPaise  Int
+  subtotalInPaise   Int
+  historicalOrder   HistoricalOrder @relation(fields: [historicalOrderId], references: [id], onDelete: Cascade)
+
+  @@index([itemName])
+}

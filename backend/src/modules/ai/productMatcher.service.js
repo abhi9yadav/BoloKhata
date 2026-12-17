@@ -1,7 +1,32 @@
+const GENERIC_AMBIGUOUS_GROUPS = [
+  {
+    terms: ['cold drink', 'cold drinks', 'soft drink', 'soft drinks', 'thanda', 'ठंडा', 'कोल्ड ड्रिंक'],
+    filter: (p) =>
+      p.category === 'Beverages' &&
+      ['coca-cola', 'thums up', 'sprite', 'sting', 'appy fizz'].includes(normalizeText(p.name)),
+  },
+  {
+    terms: ['chips', 'चिप्स', 'lays', 'लेज'],
+    filter: (p) =>
+      normalizeText(p.name).includes('lays') || normalizeText(p.name).includes('chips'),
+  },
+  {
+    terms: ['paratha', 'parathe', 'पराठा', 'पराठे'],
+    filter: (p) => normalizeText(p.name).includes('paratha'),
+  },
+  {
+    terms: ['anda', 'ande', 'egg', 'eggs', 'अंडा', 'अंडे'],
+    filter: (p) =>
+      normalizeText(p.name).includes('egg') || normalizeText(p.name).includes('omelette'),
+  },
+];
+
 function normalizeText(value) {
   return String(value || '')
     .trim()
     .toLocaleLowerCase()
+    .replace(/['’]/g, '')
+    .replace(/[.!?।]+$/g, '')
     .replace(/\s+/g, ' ');
 }
 
@@ -13,6 +38,9 @@ function normalizeInflection(value) {
       if (word.length <= 3) return word;
       if (word.endsWith('parathe')) return `${word.slice(0, -1)}a`;
       if (word.endsWith('samose')) return `${word.slice(0, -1)}a`;
+      if (word === 'अंडे') return 'अंडा';
+      if (word === 'पराठे') return 'पराठा';
+      if (word === 'समोसे') return 'समोसा';
       if (word.endsWith('es') && word.length > 4) return word.slice(0, -2);
       if (word.endsWith('s') && !word.endsWith('ss')) return word.slice(0, -1);
       return word;
@@ -40,18 +68,16 @@ function computeConservativeSimilarity(queryNorm, candidateNorm) {
   if (!queryNorm || !candidateNorm) return 0;
   if (queryNorm === candidateNorm) return 1;
 
-  // Token-level containment for short phrase queries (e.g. "coca" vs "coca-cola" or "paratha" vs "aloo paratha")
-  if (queryNorm.length >= 3) {
+  if (queryNorm.length >= 4) {
     const candidateWords = candidateNorm.split(/[\s-]+/).filter(Boolean);
     if (candidateWords.includes(queryNorm)) {
       return 0.88;
     }
-    if (candidateWords.some((word) => word.startsWith(queryNorm) && queryNorm.length >= 4)) {
+    if (candidateWords.some((word) => word.startsWith(queryNorm))) {
       return 0.82;
     }
   }
 
-  // Bounded Levenshtein only for phrases >= 4 chars
   if (queryNorm.length >= 4 && candidateNorm.length >= 4) {
     const dist = levenshtein(queryNorm, candidateNorm);
     const maxLen = Math.max(queryNorm.length, candidateNorm.length);
@@ -76,6 +102,22 @@ function toCandidateSummary(product) {
   };
 }
 
+function containsWholePhrase(haystack, needle) {
+  if (!needle || haystack.length < needle.length) return false;
+  const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = new RegExp(`(^|\\s)${escaped}(\\s|$)`, 'i');
+  return pattern.test(haystack);
+}
+
+/**
+ * Matches spoken/extracted product phrase against active catalogue in strict priority order:
+ * 1. Normalize transcript/product names
+ * 2. Exact canonical product-name matching
+ * 3. Exact alias matching (with generic-term ambiguity guard)
+ * 4. Longest phrase matching
+ * 5. Conservative fuzzy matching
+ * 6. Flag ambiguity when multiple candidates match
+ */
 export function matchProductPhrase(rawProductName, activeProducts = []) {
   const queryNorm = normalizeText(rawProductName);
   const queryInflected = normalizeInflection(rawProductName);
@@ -90,7 +132,24 @@ export function matchProductPhrase(rawProductName, activeProducts = []) {
     };
   }
 
-  // 1. Exact normalized product name match
+  // Generic ambiguous terms (e.g. "cold drink", "chips", "paratha", "anda") must ask for clarification
+  // whenever multiple catalogue candidates exist.
+  for (const group of GENERIC_AMBIGUOUS_GROUPS) {
+    if (group.terms.includes(queryNorm) || group.terms.includes(queryInflected)) {
+      const candidates = activeProducts.filter(group.filter);
+      if (candidates.length > 1) {
+        return {
+          rawProductName,
+          status: 'AMBIGUOUS',
+          matchType: 'GENERIC_TERM',
+          product: null,
+          candidates: candidates.map(toCandidateSummary),
+        };
+      }
+    }
+  }
+
+  // 2. Exact canonical product-name matching
   const exactNameMatches = activeProducts.filter(
     (product) => normalizeText(product.name) === queryNorm,
   );
@@ -113,7 +172,7 @@ export function matchProductPhrase(rawProductName, activeProducts = []) {
     };
   }
 
-  // 2. Exact normalized alias match
+  // 3. Exact alias matching (normalized + singular/plural inflection)
   const aliasMatches = activeProducts.filter((product) =>
     (product.aliases || []).some((alias) => {
       const aliasNorm = normalizeText(alias);
@@ -140,7 +199,64 @@ export function matchProductPhrase(rawProductName, activeProducts = []) {
     };
   }
 
-  // 3. Conservative fuzzy matching
+  // 4. Longest phrase matching (prevents "Egg Maggi" -> "Simple Maggi" or "Chola Samosa" -> "Samosa")
+  const phraseCandidates = [];
+  for (const product of activeProducts) {
+    const terms = [product.name, ...(product.aliases || [])];
+    let bestTermLen = 0;
+
+    for (const term of terms) {
+      const termNorm = normalizeText(term);
+      const termInflected = normalizeInflection(term);
+      if (
+        (termNorm.length >= 3 &&
+          (containsWholePhrase(queryNorm, termNorm) ||
+            containsWholePhrase(queryInflected, termInflected))) ||
+        (queryNorm.length >= 3 &&
+          (containsWholePhrase(termNorm, queryNorm) ||
+            containsWholePhrase(termInflected, queryInflected)))
+      ) {
+        const matchedLen = Math.min(termNorm.length, queryNorm.length);
+        // Prefer exact phrase containment of a longer product term inside query
+        const scoreLen = containsWholePhrase(queryNorm, termNorm)
+          ? termNorm.length * 10
+          : matchedLen;
+        if (scoreLen > bestTermLen) {
+          bestTermLen = scoreLen;
+        }
+      }
+    }
+
+    if (bestTermLen > 0) {
+      phraseCandidates.push({ product, score: bestTermLen });
+    }
+  }
+
+  if (phraseCandidates.length > 0) {
+    phraseCandidates.sort((a, b) => b.score - a.score);
+    const topScore = phraseCandidates[0].score;
+    const winners = phraseCandidates.filter((entry) => entry.score === topScore);
+
+    if (winners.length === 1) {
+      return {
+        rawProductName,
+        status: 'MATCHED',
+        matchType: 'LONGEST_PHRASE',
+        product: toCandidateSummary(winners[0].product),
+        candidates: [],
+      };
+    }
+
+    return {
+      rawProductName,
+      status: 'AMBIGUOUS',
+      matchType: 'LONGEST_PHRASE',
+      product: null,
+      candidates: winners.map((entry) => toCandidateSummary(entry.product)),
+    };
+  }
+
+  // 5. Conservative fuzzy matching
   const scored = [];
   for (const product of activeProducts) {
     const terms = [product.name, ...(product.aliases || [])];

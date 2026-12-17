@@ -127,4 +127,43 @@ describe('InventoryPage', () => {
       });
     });
   });
+
+  it('allows editing product aliases from the inventory page', async () => {
+    vi.spyOn(productsApi, 'fetchProducts').mockResolvedValue({
+      success: true,
+      data: SAMPLE_PRODUCTS,
+      meta: { total: 2, categories: ['Beverages', 'Meals'] },
+    });
+    vi.spyOn(productsApi, 'fetchLowStockProducts').mockResolvedValue({
+      success: true,
+      data: [SAMPLE_PRODUCTS[0]],
+      meta: { total: 1 },
+    });
+    const updateSpy = vi.spyOn(productsApi, 'updateProduct').mockResolvedValue({
+      success: true,
+      data: SAMPLE_PRODUCTS[0],
+    });
+
+    render(<InventoryPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Coca-Cola')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Coca-Cola' }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText(/Spoken Aliases/i), {
+      target: { value: 'Coke, कोक, Thanda' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: /Save Changes/i }));
+
+    await waitFor(() => {
+      expect(updateSpy).toHaveBeenCalledWith(
+        1,
+        expect.objectContaining({
+          aliases: ['Coke', 'कोक', 'Thanda'],
+        }),
+      );
+    });
+  });
 });

@@ -38,6 +38,8 @@ export function OrdersPage({ lang = 'en', initialDraft = null, onConsumeDraft, o
 
   // Draft order builder state
   const [customerName, setCustomerName] = useState('');
+  const [selectedCustomerId, setSelectedCustomerId] = useState(null);
+  const [ambiguousCustomers, setAmbiguousCustomers] = useState([]);
   const [paymentStatus, setPaymentStatus] = useState('UNPAID');
   const [productSearch, setProductSearch] = useState('');
   const [draftItems, setDraftItems] = useState([]);
@@ -186,14 +188,16 @@ export function OrdersPage({ lang = 'en', initialDraft = null, onConsumeDraft, o
     setDraftItems((prev) => prev.filter((item) => item.productId !== productId));
   }
 
-  async function handleConfirmOrder() {
+  async function handleConfirmOrder(overrideCustomerId = selectedCustomerId) {
     if (draftItems.length === 0 || previewError || confirming) return;
     setConfirming(true);
     setPageError('');
     setSuccessMessage('');
+    setAmbiguousCustomers([]);
 
     try {
       const result = await createOrder({
+        ...(overrideCustomerId ? { customerId: overrideCustomerId } : {}),
         customerName: customerName.trim() || undefined,
         paymentStatus,
         idempotencyKey: idempotencyKeyRef.current,
@@ -206,6 +210,8 @@ export function OrdersPage({ lang = 'en', initialDraft = null, onConsumeDraft, o
       const createdOrder = result.data;
       setDraftItems([]);
       setCustomerName('');
+      setSelectedCustomerId(null);
+      setAmbiguousCustomers([]);
       setPaymentStatus('UNPAID');
       setPreview(null);
       resetIdempotencyKey();
@@ -214,9 +220,13 @@ export function OrdersPage({ lang = 'en', initialDraft = null, onConsumeDraft, o
       );
       await loadData();
     } catch (err) {
+      const apiErr = err?.response?.data?.error;
+      if (apiErr?.code === 'AMBIGUOUS_CUSTOMER' && Array.isArray(apiErr?.details?.candidates)) {
+        setAmbiguousCustomers(apiErr.details.candidates);
+      }
       setPageError(
-        err?.response?.data?.error?.details?.[0]?.message ||
-          err?.response?.data?.error?.message ||
+        apiErr?.details?.[0]?.message ||
+          apiErr?.message ||
           err?.message ||
           'Failed to confirm order.',
       );
@@ -286,10 +296,31 @@ export function OrdersPage({ lang = 'en', initialDraft = null, onConsumeDraft, o
       {pageError && (
         <div
           role="alert"
-          className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+          className="space-y-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
         >
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{pageError}</span>
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{pageError}</span>
+          </div>
+          {ambiguousCustomers.length > 0 && (
+            <div className="flex flex-wrap gap-2 pt-1">
+              {ambiguousCustomers.map((cand) => (
+                <button
+                  key={cand.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedCustomerId(cand.id);
+                    handleConfirmOrder(cand.id);
+                  }}
+                  className="rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-900 hover:bg-red-100"
+                >
+                  Select {cand.name} (#{cand.id}
+                  {cand.identifier ? ` • ${cand.identifier}` : ''}
+                  {cand.phone ? ` • ${cand.phone}` : ''})
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -324,7 +355,11 @@ export function OrdersPage({ lang = 'en', initialDraft = null, onConsumeDraft, o
                 id="order-customer-name"
                 type="text"
                 value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
+                onChange={(e) => {
+                  setCustomerName(e.target.value);
+                  setSelectedCustomerId(null);
+                  setAmbiguousCustomers([]);
+                }}
                 placeholder="Walk-in Customer"
                 className="mt-1 min-h-11 w-full rounded-xl border border-stone-300 px-3 py-2 text-sm text-stone-900 focus:border-emerald-700 focus:ring-1 focus:ring-emerald-700 focus:outline-none"
               />
@@ -519,7 +554,7 @@ export function OrdersPage({ lang = 'en', initialDraft = null, onConsumeDraft, o
 
             <button
               type="button"
-              onClick={handleConfirmOrder}
+              onClick={() => handleConfirmOrder()}
               disabled={
                 draftItems.length === 0 || previewLoading || Boolean(previewError) || confirming
               }

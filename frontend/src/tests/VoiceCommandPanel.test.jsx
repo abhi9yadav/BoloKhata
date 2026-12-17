@@ -228,4 +228,46 @@ describe('VoiceCommandPanel (Phase 5 Voice Workflow)', () => {
     });
     expect(screen.queryByRole('button', { name: /Confirm Order/i })).not.toBeInTheDocument();
   });
+
+  it('handles microphone permission denial gracefully and reveals manual transcript fallback', async () => {
+    const originalMediaDevices = navigator.mediaDevices;
+    const originalMediaRecorder = window.MediaRecorder;
+
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        getUserMedia: vi.fn().mockRejectedValue(
+          Object.assign(new Error('Permission denied'), { name: 'NotAllowedError' }),
+        ),
+      },
+    });
+    window.MediaRecorder = vi.fn();
+
+    try {
+      render(
+        <VoiceCommandPanel
+          lang="en"
+          products={SAMPLE_PRODUCTS}
+          onLoadDraftOrder={vi.fn()}
+          onConfirmCreateOrder={vi.fn()}
+          onConfirmModifyOrder={vi.fn()}
+          onConfirmCancelOrder={vi.fn()}
+          onConfirmRestock={vi.fn()}
+        />,
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: /Tap microphone to speak order/i }));
+
+      await waitFor(() => {
+        expect(screen.getByRole('alert')).toHaveTextContent(/Microphone permission denied/i);
+      });
+      expect(screen.getByLabelText(/Editable transcript/i)).toBeInTheDocument();
+    } finally {
+      Object.defineProperty(navigator, 'mediaDevices', {
+        configurable: true,
+        value: originalMediaDevices,
+      });
+      window.MediaRecorder = originalMediaRecorder;
+    }
+  });
 });

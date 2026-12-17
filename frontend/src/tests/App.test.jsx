@@ -2,12 +2,53 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../App';
 import * as healthApi from '../services/healthApi';
+import * as khataApi from '../services/khataApi';
 import * as ordersApi from '../services/ordersApi';
 import * as productsApi from '../services/productsApi';
+import * as reportsApi from '../services/reportsApi';
 
 describe('BoloKhata Phase 5 Navigation, Home KPIs & System Health', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    vi.spyOn(reportsApi, 'fetchReportsSummary').mockResolvedValue({
+      success: true,
+      data: {
+        totals: { totalSalesInPaise: 0, totalOrders: 0, liveOrdersCount: 0, historicalOrdersCount: 0 },
+        dailySales: [],
+        itemSales: [],
+        bestSellingProducts: [],
+        peakOrderingHours: [],
+        peakHour: null,
+        outstandingPayments: { totalOutstandingInPaise: 0, customerCount: 0 },
+        lowStockProducts: { count: 0, items: [] },
+      },
+    });
+    vi.spyOn(reportsApi, 'fetchImportBatches').mockResolvedValue({ success: true, data: [] });
+    vi.spyOn(reportsApi, 'fetchEvaluationMetrics').mockResolvedValue({
+      success: true,
+      data: {
+        historicalOrdersAvailable: 0,
+        timingsMeasured: false,
+        labels: {
+          manualEntryTimeMeanSeconds: 'Not measured',
+          manualEntryTimeMedianSeconds: 'Not measured',
+          voiceEntryTimeMeanSeconds: 'Not measured',
+          voiceEntryTimeMedianSeconds: 'Not measured',
+          timeReductionPercent: 'Not measured',
+          correctionRate: 'Not measured',
+        },
+        note: 'No timing data.',
+      },
+    });
+    vi.spyOn(khataApi, 'fetchCustomers').mockResolvedValue({
+      success: true,
+      data: [],
+      meta: { total: 0 },
+    });
+    vi.spyOn(khataApi, 'fetchOutstandingKhata').mockResolvedValue({
+      success: true,
+      data: { totalOutstandingInPaise: 0, customerCount: 0, customers: [] },
+    });
     vi.spyOn(productsApi, 'fetchProducts').mockResolvedValue({
       success: true,
       data: [],
@@ -92,12 +133,16 @@ describe('BoloKhata Phase 5 Navigation, Home KPIs & System Health', () => {
     expect(screen.getByText('आज की बिक्री')).toBeInTheDocument();
     expect(screen.getByText('ऑर्डर बोलने के लिए दबाएँ')).toBeInTheDocument();
 
-    // Khata and Reports show honest pending states
+    // Khata and Reports render live sections in Hindi
     fireEvent.click(within(desktopNav).getByRole('button', { name: 'खाता' }));
-    expect(screen.getByText('ग्राहक उधार खाता')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText('ग्राहक उधार खाता')).toBeInTheDocument();
+    });
 
     fireEvent.click(within(desktopNav).getByRole('button', { name: 'रिपोर्ट' }));
-    expect(screen.getByText('बिक्री रिपोर्ट')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText(/बिक्री रिपोर्ट और मूल्यांकन/i)).toBeInTheDocument();
+    });
   });
 
   it('opens System Health modal and shows online status or error alert', async () => {

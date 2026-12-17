@@ -281,7 +281,12 @@ function parseKhataCommandOffline(normalized) {
     ) && !/(?:ke\s+liye|के\s+लिए)/i.test(normalized);
 
   if (paymentTrigger) {
-    const numMatch = normalized.match(/(\d+(?:\.\d{1,2})?)/);
+    const numMatch =
+      normalized.match(/(\d+(?:\.\d{1,2})?)\s*(?:rupaye|rupees|rs|₹|रुपये|रुपए)/i) ||
+      normalized.match(
+        /(?:ne|ने|paid|gave|payment(?:\s+of)?|jama(?:\s+kiye)?)\s+(?:₹|rs\.?\s*)?(\d+(?:\.\d{1,2})?)/i,
+      ) ||
+      normalized.match(/(\d+(?:\.\d{1,2})?)/);
     const amountInPaise = numMatch ? Math.round(Number(numMatch[1]) * 100) : null;
 
     const customerMatch =

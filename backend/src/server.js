@@ -6,8 +6,8 @@ async function startServer() {
   await checkDatabaseConnection();
 
   const app = createApp();
-  const server = app.listen(env.PORT, () => {
-    console.log(`BoloKhata backend listening on http://localhost:${env.PORT}`);
+  const server = app.listen(env.PORT, env.HOST, () => {
+    console.log(`BoloKhata backend listening on http://${env.HOST}:${env.PORT}`);
   });
 
   const shutdown = async (signal) => {

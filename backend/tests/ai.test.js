@@ -146,6 +146,12 @@ describe('Phase 4 AI Voice, Parsing, Matching & Intent Routing', () => {
 
       expect(matchProductPhrase('aloo parathe', catalogue)).toMatchObject({
         status: 'MATCHED',
+        matchType: 'LONGEST_PHRASE',
+        product: { id: 2 },
+      });
+
+      expect(matchProductPhrase('Alu Partha', catalogue)).toMatchObject({
+        status: 'MATCHED',
         matchType: 'FUZZY',
         product: { id: 2 },
       });
@@ -262,10 +268,40 @@ describe('Phase 4 AI Voice, Parsing, Matching & Intent Routing', () => {
         transcribeAudio({
           file: fakeAudio,
           durationSeconds: 4,
+          apiKey: '',
+          fetchImpl: rateLimitFetch,
+        }),
+      ).rejects.toMatchObject({ statusCode: 503, code: 'AI_UNAVAILABLE' });
+
+      await expect(
+        transcribeAudio({
+          file: fakeAudio,
+          durationSeconds: 4,
           apiKey: 'test-key',
           fetchImpl: rateLimitFetch,
         }),
       ).rejects.toMatchObject({ statusCode: 429, code: 'AI_RATE_LIMITED' });
+
+      const networkErrorFetch = async () => {
+        throw new TypeError('fetch failed');
+      };
+      await expect(
+        parseCommand({
+          transcript: 'ek coke',
+          mode: 'ai',
+          apiKey: 'test-key',
+          fetchImpl: networkErrorFetch,
+        }),
+      ).rejects.toMatchObject({ statusCode: 502, code: 'AI_PROVIDER_ERROR' });
+
+      await expect(
+        transcribeAudio({
+          file: fakeAudio,
+          durationSeconds: 4,
+          apiKey: 'test-key',
+          fetchImpl: networkErrorFetch,
+        }),
+      ).rejects.toMatchObject({ statusCode: 502, code: 'AI_PROVIDER_ERROR' });
     });
   });
 

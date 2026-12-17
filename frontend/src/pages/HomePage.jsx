@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, ChevronRight, PlusCircle } from 'lucide-react';
 import { VoiceCommandPanel } from '../components/VoiceCommandPanel';
 import { UI_LABELS } from '../i18n/labels';
+import { recordCustomerPayment } from '../services/khataApi';
 import { cancelOrder, createOrder, fetchOrders, updateOrder } from '../services/ordersApi';
 import { fetchLowStockProducts, fetchProducts, restockProduct } from '../services/productsApi';
 import { formatPaiseToRupees } from '../utils/currency';
@@ -97,6 +98,14 @@ export function HomePage({ lang = 'en', onNavigate, onOpenManualOrder }) {
     await loadHomeData();
   }
 
+  async function handleConfirmRecordPayment(customerId, payload) {
+    const result = await recordCustomerPayment(customerId, payload);
+    setSuccessMessage(
+      `Recorded ${formatPaiseToRupees(result.data.payment.amountInPaise)} payment for ${result.data.balance.customerName}.`,
+    );
+    await loadHomeData();
+  }
+
   return (
     <div className="space-y-5">
       {/* Live KPI Cards */}
@@ -164,6 +173,7 @@ export function HomePage({ lang = 'en', onNavigate, onOpenManualOrder }) {
         onConfirmModifyOrder={handleConfirmModifyOrder}
         onConfirmCancelOrder={handleConfirmCancelOrder}
         onConfirmRestock={handleConfirmRestock}
+        onConfirmRecordPayment={handleConfirmRecordPayment}
       />
 
       {/* Quick Manual Order Action */}

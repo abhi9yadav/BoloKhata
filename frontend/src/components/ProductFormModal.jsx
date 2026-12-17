@@ -167,11 +167,17 @@ export function ProductFormModal({ product, categories = [], onClose, onSubmit }
                 required
               />
               <datalist id="canteen-category-suggestions">
-                {[...new Set(['Beverages', 'Snacks', 'Meals', 'Desserts', ...categories])].map(
-                  (cat) => (
-                    <option key={cat} value={cat} />
-                  ),
-                )}
+                {[
+                  ...new Set([
+                    'Freshly Prepared',
+                    'Packaged Snacks',
+                    'Beverages',
+                    'Other',
+                    ...categories,
+                  ]),
+                ].map((cat) => (
+                  <option key={cat} value={cat} />
+                ))}
               </datalist>
             </div>
 
@@ -210,9 +216,20 @@ export function ProductFormModal({ product, categories = [], onClose, onSubmit }
                 {parsedAliases.map((alias, index) => (
                   <span
                     key={`${alias}-${index}`}
-                    className="rounded-full bg-stone-100 px-2.5 py-0.5 text-xs text-stone-700"
+                    className="inline-flex items-center gap-1 rounded-full bg-stone-100 px-2.5 py-0.5 text-xs text-stone-700"
                   >
-                    {alias}
+                    <span>{alias}</span>
+                    <button
+                      type="button"
+                      aria-label={`Remove alias ${alias}`}
+                      onClick={() => {
+                        const next = parsedAliases.filter((_, i) => i !== index);
+                        setAliasesInput(next.join(', '));
+                      }}
+                      className="text-stone-400 hover:text-stone-700"
+                    >
+                      ×
+                    </button>
                   </span>
                 ))}
               </div>
