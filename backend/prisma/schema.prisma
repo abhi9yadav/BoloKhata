@@ -1,0 +1,17 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// Infrastructure-only table to verify SQLite schema sync and connectivity in Phase 1.
+// Domain models (menu items, orders, inventory) will be added in later phases.
+model SystemCheck {
+  id        Int      @id @default(autoincrement())
+  service   String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
