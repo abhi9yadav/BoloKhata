@@ -3,6 +3,8 @@ import express from 'express';
 import { env } from './config/env.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import healthRoutes from './modules/health/health.routes.js';
+import inventoryRoutes from './modules/inventory/inventory.routes.js';
+import productsRoutes from './modules/products/products.routes.js';
 
 export function createApp() {
   const app = express();
@@ -19,6 +21,8 @@ export function createApp() {
   app.use(express.urlencoded({ extended: true }));
 
   app.use('/api/health', healthRoutes);
+  app.use('/api/products', productsRoutes);
+  app.use('/api/inventory', inventoryRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

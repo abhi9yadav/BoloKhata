@@ -7,11 +7,41 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-// Infrastructure-only table to verify SQLite schema sync and connectivity in Phase 1.
-// Domain models (menu items, orders, inventory) will be added in later phases.
+// Infrastructure-only table from Phase 1 to verify SQLite sync and connectivity.
 model SystemCheck {
   id        Int      @id @default(autoincrement())
   service   String   @unique
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+model Product {
+  id                Int             @id @default(autoincrement())
+  name              String
+  category          String
+  aliases           String          @default("[]")
+  priceInPaise      Int
+  stockQuantity     Int             @default(0)
+  lowStockThreshold Int             @default(5)
+  trackInventory    Boolean         @default(true)
+  isActive          Boolean         @default(true)
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  stockMovements    StockMovement[]
+
+  @@index([isActive, category])
+  @@index([isActive, trackInventory])
+}
+
+model StockMovement {
+  id             Int      @id @default(autoincrement())
+  productId      Int
+  quantityChange Int
+  movementType   String
+  reason         String
+  timestamp      DateTime @default(now())
+  product        Product  @relation(fields: [productId], references: [id])
+
+  @@index([productId, timestamp])
+  @@index([timestamp])
 }

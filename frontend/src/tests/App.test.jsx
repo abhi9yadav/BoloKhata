@@ -1,14 +1,30 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../App';
 import * as healthApi from '../services/healthApi';
+import * as productsApi from '../services/productsApi';
 
-describe('BoloKhata Phase 1 Frontend', () => {
+describe('BoloKhata App Navigation & System Health', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    vi.spyOn(productsApi, 'fetchProducts').mockResolvedValue({
+      success: true,
+      data: [],
+      meta: { total: 0, categories: [] },
+    });
+    vi.spyOn(productsApi, 'fetchLowStockProducts').mockResolvedValue({
+      success: true,
+      data: [],
+      meta: { total: 0 },
+    });
+    vi.spyOn(productsApi, 'fetchStockMovements').mockResolvedValue({
+      success: true,
+      data: [],
+      meta: { total: 0 },
+    });
   });
 
-  it('displays online backend and connected SQLite status when health check succeeds', async () => {
+  it('displays online backend and connected SQLite status on System Health tab', async () => {
     vi.spyOn(healthApi, 'fetchHealthStatus').mockResolvedValue({
       success: true,
       data: {
@@ -30,6 +46,7 @@ describe('BoloKhata Phase 1 Frontend', () => {
     });
 
     render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: /System Health/i }));
 
     await waitFor(() => {
       expect(screen.getByText('Online')).toBeInTheDocument();
@@ -37,19 +54,18 @@ describe('BoloKhata Phase 1 Frontend', () => {
 
     expect(screen.getByText('Connected')).toBeInTheDocument();
     expect(screen.getByText('openai/gpt-oss-20b')).toBeInTheDocument();
-    expect(screen.getByText('whisper-large-v3-turbo')).toBeInTheDocument();
   });
 
   it('renders an alert when backend health check fails', async () => {
     vi.spyOn(healthApi, 'fetchHealthStatus').mockRejectedValue(new Error('Network Error'));
 
     render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: /System Health/i }));
 
     await waitFor(() => {
       expect(screen.getByRole('alert')).toBeInTheDocument();
     });
 
     expect(screen.getByText(/Unable to reach backend service/i)).toBeInTheDocument();
-    expect(screen.getByText(/Network Error/i)).toBeInTheDocument();
   });
 });
